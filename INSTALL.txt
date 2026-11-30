@@ -5,10 +5,10 @@ MetaIO provides a straightforward file format for storing N-Dimensional image
 data as well as common "spatial" objects: tubes. ellipses, meshes, etc.
 
 MetaIO documentation is available online at:
-   http://www.itk.org/Wiki/MetaIO
+   https://docs.itk.org/en/latest/learn/metaio.html
 
 The concepts and applications of SpatialObjects are presented in the ITK Software Guide:
-   https://itk.org/ITK/help/documentation.html
+   https://itk.org/ItkSoftwareGuide.pdf
 
 This file exists in the central repository for MetaIO.
    https://github.com/Kitware/MetaIO/
