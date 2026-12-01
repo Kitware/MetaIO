@@ -1,14 +1,8 @@
 MetaIO
 ======
 
-.. table::
-
-  +-----------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------+
-  | Linux                                                                                   | macOS                                                                                   | Windows                                                                               |
-  +=========================================================================================+=========================================================================================+=======================================================================================+
-  | .. image:: https://circleci.com/gh/Kitware/MetaIO.svg?style=shield                      | .. image:: https://travis-ci.org/Kitware/MetaIO.svg?branch=master                       | .. image:: https://img.shields.io/appveyor/ci/thewtex/metaio.svg                      |
-  |     :target: https://circleci.com/gh/Kitware/MetaIO                                     |     :target: https://travis-ci.org/Kitware/MetaIO                                       |     :target: https://ci.appveyor.com/project/thewtex/metaio                           |
-  +-----------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------+
+.. image:: https://github.com/Kitware/MetaIO/actions/workflows/ci.yml/badge.svg?branch=master
+    :target: https://github.com/Kitware/MetaIO/actions/workflows/ci.yml
 
 MetaImage is a text-based tagged file format for medical images. It also
 supports a variety of objects that occur in medicine such a tubes (for

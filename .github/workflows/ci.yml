@@ -11,46 +11,143 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-ubuntu-24-04:
-    name: Build (Ubuntu 24.04)
-    runs-on: ubuntu-24.04
+  standalone:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu GCC (shared)
+            os: ubuntu-24.04
+            cc: gcc
+            cxx: g++
+            shared: ON
+            system-zlib: OFF
+            cxx-flags: >-
+              -Wall -Wextra -Wpedantic -Werror=return-type -Wshadow -Wformat=2
+              -Wundef -Wnon-virtual-dtor -Woverloaded-virtual -Wold-style-cast
+              -Wuseless-cast -Wcast-qual -Wswitch-enum -Wnull-dereference -Wvla
+              -Wmissing-field-initializers -Wdouble-promotion -Wnoexcept
+          - name: Ubuntu Clang (static, system zlib)
+            os: ubuntu-24.04
+            cc: clang
+            cxx: clang++
+            shared: OFF
+            system-zlib: ON
+            cxx-flags: -Wall -Wextra -Wpedantic -Wshadow
+          - name: macOS AppleClang (shared)
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            shared: ON
+            system-zlib: OFF
+            cxx-flags: -Wall -Wextra -Wpedantic -Wshadow
+          - name: Windows MSVC (shared)
+            os: windows-2025
+            shared: ON
+            system-zlib: OFF
+            cxx-flags: -EHsc -W4
+          - name: Windows MSVC (static)
+            os: windows-2025
+            shared: OFF
+            system-zlib: OFF
+            cxx-flags: -EHsc -W4
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up dependencies
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            cmake \
-            ninja-build
+          sudo apt-get install -y --no-install-recommends ninja-build clang zlib1g-dev
 
-      - name: Configure (CMake, Release)
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Select compiler
+        if: runner.os != 'Windows'
         run: |
-          cmake -S ${{ github.workspace }} \
-                -B ${{ github.workspace }}/cmake-build-hidden \
-                -G Ninja \
-                -DCMAKE_CXX_FLAGS=" -Wall -Wextra -Wpedantic -Werror=return-type -Wshadow -Wformat=2 -Wundef -Wnon-virtual-dtor -Woverloaded-virtual -Wold-style-cast -Wuseless-cast -Wcast-qual -Wswitch-enum -Wnull-dereference -Wvla -Wmissing-field-initializers -Wdouble-promotion -Wnoexcept" \
-                -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/cmake-build-install \
+          echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
+          echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+
+      # A shared runtime output directory lets tests find the DLLs on Windows.
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -S . -B build \
                 -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_CXX_FLAGS="${{ matrix.cxx-flags }}" \
+                -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/install" \
+                -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="${{ github.workspace }}/build/bin" \
+                -DBUILD_SHARED_LIBS=${{ matrix.shared }} \
+                -DITK_USE_SYSTEM_ZLIB=${{ matrix.system-zlib }} \
+                -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+      - name: Install
+        run: cmake --install build --config Release
+
+  itk:
+    name: ITK MetaIO consumers (Ubuntu)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout MetaIO
+        uses: actions/checkout@v5
+        with:
+          path: MetaIO
+
+      - name: Checkout ITK
+        uses: actions/checkout@v5
+        with:
+          repository: InsightSoftwareConsortium/ITK
+          ref: main
+          path: ITK
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache
+
+      # Same paths as ITK's Modules/ThirdParty/MetaIO/UpdateFromUpstream.sh
+      - name: Replace ITK's MetaIO with this checkout
+        run: |
+          dest=ITK/Modules/ThirdParty/MetaIO/src/MetaIO
+          rm -rf "$dest/src"
+          cp -r MetaIO/src "$dest/src"
+          cp MetaIO/License.txt "$dest/"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-itk-${{ github.sha }}
+          restore-keys: ccache-itk-
+
+      - name: Configure ITK
+        run: |
+          cmake -S ITK -B ITK-build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+                -DBUILD_SHARED_LIBS=ON \
                 -DBUILD_TESTING=ON \
-                -DCMAKE_C_VISIBILITY_PRESET=hidden \
-                -DCMAKE_CXX_VISIBILITY_PRESET=hidden \
-                -DCMAKE_VISIBILITY_INLINES_HIDDEN=YES \
-                -DCMAKE_MODULE_LINKER_FLAGS="" \
-                -DBUILD_SHARED_LIBS=ON
+                -DBUILD_EXAMPLES=OFF \
+                -DITK_BUILD_DEFAULT_MODULES=OFF \
+                -DModule_ITKIOMeta=ON \
+                -DModule_ITKIOSpatialObjects=ON
 
-      - name: Build targets
-        run: |
-          cmake --build ${{ github.workspace }}/cmake-build-hidden --target itkzlib MetaIO -j$(nproc)
+      - name: Build ITK
+        run: cmake --build ITK-build --parallel
 
-      - name: Install targets
-        run: |
-          cmake --build ${{ github.workspace }}/cmake-build-hidden --target install
-
-       # Uncomment if/when tests are available
-      - name: Run tests
-        working-directory: ${{ github.workspace }}/cmake-build-hidden
-        run: ctest --output-on-failure
+      - name: Test
+        run: ctest --test-dir ITK-build --output-on-failure --parallel 4 -L "^(ITKIOMeta|ITKIOSpatialObjects)$"
