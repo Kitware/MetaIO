@@ -2705,7 +2705,7 @@ MetaImage::M_WriteElements(METAIO_STREAM::ofstream * _fstream, const void * _dat
       dataFileName = m_ElementDataFileName;
     }
 
-    if (dataFileName.find('%') != std::string::npos) // write slice by slice
+    if (m_ElementDataFileName.find('%') != std::string::npos) // write slice by slice
     {
       int         i;
       std::string fName;
@@ -2717,7 +2717,11 @@ MetaImage::M_WriteElements(METAIO_STREAM::ofstream * _fstream, const void * _dat
       auto * writeStreamTemp = new METAIO_STREAM::ofstream;
       for (i = 1; i <= m_DimSize[m_NDims - 1]; i++)
       {
-        fName = string_format(dataFileName, i);
+        fName = string_format(m_ElementDataFileName, i);
+        if (usePath && !FileIsFullPath(fName.c_str()))
+        {
+          fName = pathName + fName;
+        }
 
         openWriteStream(*writeStreamTemp, fName, false);
 
