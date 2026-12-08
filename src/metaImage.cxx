@@ -1482,6 +1482,7 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
           {
             delete[] wrds[i];
           }
+          delete[] wrds;
           return false;
         }
 
@@ -1495,6 +1496,7 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
           {
             delete[] wrds[i];
           }
+          delete[] wrds;
           return false;
         }
 
