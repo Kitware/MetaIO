@@ -1223,8 +1223,6 @@ MetaImage::CanRead(const char * _headerName)
     return false;
   }
 
-  std::string elementDataFileName = M_GetTagValue(header, "ElementDataFile");
-
   return true;
 }
 
