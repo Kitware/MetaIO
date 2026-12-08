@@ -1444,8 +1444,8 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
         minV = static_cast<int>(atof(wrds[nWrds - 3]));
         for (i = 1; i < nWrds - 3; i++)
         {
-          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE);
-          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE);
+          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
+          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
         }
       }
       // If the specified size of the third dimension is less than the size
@@ -3072,8 +3072,8 @@ MetaImage::ReadROIStream(int *           _indexMin,
         minV = static_cast<int>(atof(wrds[nWrds - 3]));
         for (i = 1; i < nWrds - 3; i++)
         {
-          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE);
-          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE);
+          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
+          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
         }
       }
       int cnt = 0;
