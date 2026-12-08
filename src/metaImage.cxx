@@ -1353,11 +1353,8 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
         std::getline(*_stream, s);
         if (!_stream->eof())
         {
-          j = s.length() - 1;
-          while (j > 0 && (isspace(s[j]) || !isprint(s[j])))
-          {
-            s[j--] = '\0';
-          }
+          MET_StringStripEnd(&s[0]);
+          s.resize(strlen(s.c_str()));
           if (usePath && !FileIsFullPath(s.c_str()))
           {
             fName = pathName + s;
@@ -2976,11 +2973,7 @@ MetaImage::ReadROIStream(int *           _indexMin,
         _stream->getline(s, 1024);
         if (!_stream->eof())
         {
-          j = strlen(s) - 1;
-          while (j > 0 && (isspace(s[j]) || !isprint(s[j])))
-          {
-            s[j--] = '\0';
-          }
+          MET_StringStripEnd(s);
           if (usePath && !FileIsFullPath(s))
           {
             fName = pathName + s;
