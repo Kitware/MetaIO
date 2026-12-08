@@ -1002,7 +1002,11 @@ MET_StringToWordArray(const char * s, int * n, char *** val)
     ptrdiff_t j = 0;
     while (p < l && s[p] != ' ')
     {
-      (*val)[i][j++] = s[p++];
+      if (j < METAIO_MAX_WORD_SIZE - 1)
+      {
+        (*val)[i][j++] = s[p];
+      }
+      p++;
     }
     (*val)[i][j] = '\0';
   }
