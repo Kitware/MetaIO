@@ -754,6 +754,10 @@ TestTransformParameters()
             std::string("Reject transform with NParameters = ") + count + ", BinaryData = " + binary);
     }
   }
+
+  MetaTransform negativeOrder;
+  Check(!ReadText(negativeOrder, "ObjectType = Transform\nNDims = 3\nOrder = -1\nNParameters = 2\nParameters = \n1 2\n"),
+        "Reject transform with a negative Order");
 }
 
 template <typename TObject>
@@ -819,13 +823,53 @@ TestTruncatedText()
                             "\nPointDim =  \nNPoints = 2000000000\nPoints = \n"),
           std::string("Reject points without columns, BinaryData = ") + binary);
   }
+}
 
+bool
+ReadArray(MetaArray & array, const std::string & text)
+{
+  const char * const fileName = "testMeta16_array.mva";
+  std::ofstream(fileName, std::ios::binary) << "ObjectType = Array\n" << text;
+  // The array frees its data.
+  return array.Read(fileName, true, nullptr, true);
+}
+
+void
+TestArrays()
+{
+  const std::string local = "\nElementDataFile = LOCAL\n";
+  const std::string header = "Length = 3\nElementType = MET_FLOAT\nBinaryData = ";
+  MetaArray         array;
+  Check(ReadArray(array, header + "False" + local + "1 2 3\n") && array.ElementData(2) == 3, "Read ASCII array");
+  MetaArray named;
+  Check(ReadArray(named, "NDims = 3\nElementType = MET_FLOAT\nBinaryData = False" + local + "1 2 3\n") && named.Length() == 3,
+        "Read array with NDims as its length");
+  MetaArray truncated;
+  Check(!ReadArray(truncated, header + "False" + local + "1 2\n"), "Reject truncated ASCII array");
+  MetaArray truncatedBinary;
+  Check(!ReadArray(truncatedBinary, header + "True" + local + "12345678"), "Reject truncated binary array");
+
+  for (const char * const size : { "Length = -1", "NDims = -1", "Length = 1073741825", "Length = 1e300",
+                                   "Length = 65536\nElementNumberOfChannels = 65537", "Length = 3\nElementNumberOfChannels = 0",
+                                   "Length = 3\nElementNumberOfChannels = -1" })
   {
-    std::ofstream out("testMeta16_array.mva", std::ios::binary);
-    out << "ObjectType = Array\nNDims = 1\nLength = 3\nBinaryData = False\nElementType = MET_FLOAT\nElementDataFile = LOCAL\n1 2\n";
+    MetaArray badSize;
+    Check(!ReadArray(badSize, std::string(size) + "\nElementType = MET_FLOAT\nBinaryData = False" + local + "1 2 3 4 5 6 7 8 \n"),
+          std::string("Reject array with ") + size);
   }
-  MetaArray array;
-  Check(!array.Read("testMeta16_array.mva"), "Reject truncated ASCII array");
+
+  for (const char * const type : { "MET_STRING", "MET_NONE", "MET_OTHER", "MET_UNKNOWN" })
+  {
+    const std::string values = std::string("\nElementType = ") + type + "\nBinaryData = False" + local + "123456789 123456789 \n";
+    MetaArray         typedArray;
+    Check(!ReadArray(typedArray, "Length = 2" + values), std::string("Reject array of ") + type);
+    MetaImage typedImage;
+    Check(!ReadText(typedImage, "ObjectType = Image\nNDims = 1\nDimSize = 2" + values), std::string("Reject image of ") + type);
+    int       indexMin[1] = { 0 };
+    int       indexMax[1] = { 1 };
+    MetaImage typedROI;
+    Check(!typedROI.ReadROI(indexMin, indexMax, "testMeta16_text.meta"), std::string("Reject ROI of ") + type);
+  }
 }
 
 template <typename TObject, typename TPoint>
@@ -1020,6 +1064,37 @@ TestTextImageROI()
   int       wholeMax[2] = { 3, 3 };
   Check(ReadText(extra, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
         "Read ASCII ROI with extra values");
+
+  int       outsideMax[2] = { 4, 3 };
+  MetaImage outside;
+  Check(!outside.ReadROI(wholeMin, outsideMax, fileName), "Reject ROI outside the ASCII image");
+  int       negativeMin[2] = { -1, 0 };
+  MetaImage negative;
+  Check(!negative.ReadROI(negativeMin, wholeMax, fileName), "Reject ROI with a negative index");
+  MetaImage sampledOutside;
+  Check(!sampledOutside.ReadROI(wholeMin, wholeMax, fileName, true, nullptr, 2), "Reject subsampled ROI outside the image");
+
+  const std::string header = "ObjectType = Image\nElementType = MET_UCHAR\n";
+  std::ofstream(fileName, std::ios::binary) << header << "NDims = 2\nBinaryData = False\nDimSize = 0 0\nElementDataFile = LOCAL\n1 2\n";
+  MetaImage empty;
+  Check(!empty.ReadROI(wholeMin, wholeMax, fileName), "Reject ROI of an empty ASCII image");
+
+  std::ofstream(fileName, std::ios::binary) << header << "NDims = 2\nBinaryData = True\nDimSize = 4 4\nElementDataFile = LOCAL\n123";
+  // ReadROI scales the indices it is given, so sampledMax cannot be used again.
+  int       truncatedMin[2] = { 0, 0 };
+  int       truncatedMax[2] = { 1, 1 };
+  MetaImage sampledTruncated;
+  Check(!sampledTruncated.ReadROI(truncatedMin, truncatedMax, fileName, true, nullptr, 2),
+        "Reject subsampled ROI of truncated binary image");
+
+  for (const char * const data : { "LOCAL\n0123456789abcdef", "testMeta16_step%d.raw 1 7 2\n", "LIST\ntestMeta16_step1.raw\n" })
+  {
+    std::ofstream(fileName, std::ios::binary) << header << "NDims = 3\nBinaryData = True\nDimSize = 2 2 1\nElementDataFile = " << data;
+    int       largeMin[3] = { 0, 0, 0 };
+    int       largeMax[3] = { 1, 1, 3 };
+    MetaImage large;
+    Check(!large.ReadROI(largeMin, largeMax, fileName), std::string("Reject ROI larger than the image: ") + data);
+  }
 }
 
 void
@@ -1069,6 +1144,7 @@ main(int, char *[])
   TestShortCompressedData();
   TestTransformParameters();
   TestTruncatedText();
+  TestArrays();
   TestTextPointValues();
   TestTruncatedScenes();
   TestSlicesInROI();

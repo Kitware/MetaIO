@@ -17,6 +17,7 @@
 #endif
 
 #include <cstring> // for memcpy
+#include <limits>
 
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
@@ -935,35 +936,41 @@ MetaArray::M_Read()
   META_DEBUG_PRINT( "MetaArray: M_Read: Parsing Header" );
   MET_FieldRecordType * mF;
 
+  // Files without Length give it as NDims.
   mF = MET_GetFieldRecord("Length", &m_Fields);
-  if (mF && mF->defined)
+  const char * const lengthName = mF && mF->defined ? "Length" : "NDims";
+  mF = MET_GetFieldRecord(lengthName, &m_Fields);
+  if (!mF || !mF->defined)
   {
-    m_Length = static_cast<int>(mF->value[0]);
+    std::cout << "MetaArray: M_Read: Error: Length required" << '\n';
+    return false;
   }
-  else
+  if (!MET_GetFieldCount(lengthName, &m_Fields, &m_Length) ||
+      !MET_GetFieldCount("ElementNumberOfChannels", &m_Fields, &m_ElementNumberOfChannels))
   {
-    mF = MET_GetFieldRecord("NDims", &m_Fields);
-    if (mF && mF->defined)
-    {
-      m_Length = static_cast<int>(mF->value[0]);
-    }
-    else
-    {
-      std::cout << "MetaArray: M_Read: Error: Length required" << '\n';
-      return false;
-    }
-  }
-
-  mF = MET_GetFieldRecord("ElementNumberOfChannels", &m_Fields);
-  if (mF && mF->defined)
-  {
-    m_ElementNumberOfChannels = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
   if (mF && mF->defined)
   {
     MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
+  }
+
+  int elementSize;
+  MET_SizeOfType(m_ElementType, &elementSize);
+  if (m_ElementType == MET_STRING || elementSize == 0) // unknown types have no size
+  {
+    std::cerr << "MetaArray: M_Read: ElementType must be numeric" << '\n';
+    return false;
+  }
+
+  // The size in bytes is computed as int.
+  if (m_ElementNumberOfChannels < 1 ||
+      m_Length > std::numeric_limits<int>::max() / m_ElementNumberOfChannels / elementSize)
+  {
+    std::cerr << "MetaArray: M_Read: Length or ElementNumberOfChannels is out of range" << '\n';
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementDataFile", &m_Fields);

@@ -2676,6 +2676,13 @@ MetaImage::M_Read()
   if (mF && mF->defined)
   {
     MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
+    int elementSize;
+    MET_SizeOfType(m_ElementType, &elementSize);
+    if (m_ElementType == MET_STRING || elementSize == 0) // unknown types have no size
+    {
+      std::cerr << "MetaImage: M_Read: ElementType must be numeric" << '\n';
+      return false;
+    }
   }
 
   mF = MET_GetFieldRecord("ElementDataFile", &m_Fields);
@@ -3013,6 +3020,19 @@ MetaImage::ReadROIStream(int *           _indexMin,
 
   if (_readElements)
   {
+    // Subsampling scales the region, except across slices in separate files.
+    const bool sliceFiles =
+      "LIST" == m_ElementDataFileName.substr(0, 4) || m_ElementDataFileName.find('%') != std::string::npos;
+    for (int d = 0; d < m_NDims; d++)
+    {
+      const std::streamoff scale = sliceFiles && d == m_NDims - 1 ? 1 : subSamplingFactor;
+      if (_indexMin[d] < 0 || _indexMax[d] < _indexMin[d] || _indexMax[d] * scale >= m_DimSize[d])
+      {
+        std::cerr << "MetaImage: ReadROI: the region is not inside the image" << '\n';
+        return false;
+      }
+    }
+
     try
     {
       if (!InitializeEssential(m_NDims,
@@ -3533,6 +3553,13 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
         char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
 
         _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
+        if (_fstream->gcount() != elementsToRead * elementNumberOfBytes)
+        {
+          std::cerr << "MetaImage: M_ReadElementsROI: data not read completely" << '\n';
+          delete[] subdata;
+          delete[] currentIndex;
+          return false;
+        }
 
         for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
              p += (subSamplingFactor * elementNumberOfBytes))
