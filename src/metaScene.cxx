@@ -484,12 +484,9 @@ MetaScene::M_Read()
 
   META_DEBUG_PRINT( "MetaScene: M_Read: Parsing Header" );
 
-  MET_FieldRecordType * mF;
-
-  mF = MET_GetFieldRecord("NObjects", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetCount("NObjects", &m_Fields, m_NObjects))
   {
-    m_NObjects = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   return true;

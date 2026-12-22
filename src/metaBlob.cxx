@@ -246,11 +246,12 @@ MetaBlob::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  int nPoints = static_cast<int>(m_NPoints);
+  if (!MET_GetCount("NPoints", &m_Fields, nPoints))
   {
-    m_NPoints = static_cast<size_t>(mF->value[0]);
+    return false;
   }
+  m_NPoints = static_cast<size_t>(nPoints);
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
   if (mF && mF->defined)
@@ -329,15 +330,15 @@ MetaBlob::M_Read()
   }
   else
   {
+    const int rowSize = MET_GetASCIIRowSize(*m_ReadStream, m_NDims, pntDim, m_NDims + 4);
     for (size_t j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new BlobPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, rowSize, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        return false;
       }
+
+      auto * pnt = new BlobPnt(m_NDims);
 
       int d;
       for (d = 0; d < m_NDims; d++)

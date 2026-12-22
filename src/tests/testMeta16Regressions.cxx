@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <new>
+#include <sstream>
 #include <string>
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -24,6 +25,7 @@
 #  include <unistd.h>
 #endif
 
+#include <metaArray.h>
 #include <metaBlob.h>
 #include <metaContour.h>
 #include <metaDTITube.h>
@@ -460,8 +462,8 @@ TestPointDimColumns()
 
   // Text that is not a number sets failbit but not eofbit; this must not hang.
   MetaBlob garbage;
-  ReadText(garbage, "ObjectType = Blob\nNDims = 3\nElementType = MET_FLOAT\nPointDim = x y z\nNPoints = 1\nPoints = \n?? ?? ??\n");
-  Check(garbage.GetPoints().size() == 1, "Unparsable point text does not hang");
+  Check(!ReadText(garbage, "ObjectType = Blob\nNDims = 3\nElementType = MET_FLOAT\nPointDim = x y z\nNPoints = 1\nPoints = \n?? ?? ??\n"),
+        "Reject unparsable point text");
 }
 
 void
@@ -786,6 +788,155 @@ TestTransformParameters()
         "Write and read binary transform parameters");
 }
 
+// Write an object with ASCII points and read it back. Then remove the points'
+// values from the end of the file, one at a time; none of the results is valid.
+template <typename TObject, typename TPoint>
+void
+TestASCIIPoints(const std::string & name, int nDims)
+{
+  const char * const fileName = "testMeta16_ascii.meta";
+  const std::string  what = name + ' ' + std::to_string(nDims) + "D";
+  TObject            written(nDims);
+  for (int p = 0; p < 2; ++p)
+  {
+    auto * point = new TPoint(nDims);
+    for (int d = 0; d < nDims; ++d)
+    {
+      point->m_X[d] = static_cast<float>(10 * p + d + 1);
+    }
+    written.GetPoints().push_back(point);
+  }
+  TObject read;
+  bool    ok = written.Write(fileName) && read.Read(fileName) && read.GetPoints().size() == 2;
+  for (int d = 0; ok && d < nDims; ++d)
+  {
+    ok = read.GetPoints().front()->m_X[d] == static_cast<float>(d + 1) &&
+         read.GetPoints().back()->m_X[d] == static_cast<float>(d + 11);
+  }
+  Check(ok, "Write and read ASCII " + what);
+
+  std::ostringstream text;
+  text << std::ifstream(fileName, std::ios::binary).rdbuf();
+  std::string  contents = text.str();
+  const size_t header = contents.find("Points = ", contents.find("NPoints = ") + 10) + 9;
+  int          removed = 0;
+  int          accepted = 0;
+  for (;;)
+  {
+    contents.erase(contents.find_last_not_of(" \n") + 1);
+    contents.erase(contents.find_last_of(" \n") + 1);
+    if (contents.size() <= header)
+    {
+      break;
+    }
+    TObject truncated;
+    ++removed;
+    accepted += ReadText(truncated, contents) ? 1 : 0;
+  }
+  Check(removed > 2 * nDims && accepted == 0, "Reject truncated ASCII " + what);
+}
+
+template <typename TObject>
+void
+TestCounts(const std::string & name, const std::string & before, const std::string & after)
+{
+  for (const char * const count : { "-1", "3000000000", "2000000000", "1e300" })
+  {
+    TObject object;
+    Check(!ReadText(object, before + count + after), "Reject " + name + " = " + count);
+  }
+}
+
+void
+TestTruncatedASCII()
+{
+  for (const int nDims : { 2, 3 })
+  {
+    TestASCIIPoints<MetaBlob, BlobPnt>("blob", nDims);
+    TestASCIIPoints<MetaDTITube, DTITubePnt>("DTI tube", nDims);
+    TestASCIIPoints<MetaLandmark, LandmarkPnt>("landmark", nDims);
+    TestASCIIPoints<MetaLine, LinePnt>("line", nDims);
+    TestASCIIPoints<MetaSurface, SurfacePnt>("surface", nDims);
+    TestASCIIPoints<MetaTube, TubePnt>("tube", nDims);
+  }
+
+  const std::string arrayHeader = "ObjectType = Array\nLength = 3\nElementType = MET_FLOAT\nBinaryData = ";
+  MetaArray         array;
+  Check(ReadText(array, arrayHeader + "False\nElementDataFile = LOCAL\n1 2 3\n") && array.ElementData(2) == 3, "Read ASCII array");
+  MetaArray truncatedArray;
+  Check(!ReadText(truncatedArray, arrayHeader + "False\nElementDataFile = LOCAL\n1 2"), "Reject truncated ASCII array");
+  MetaArray truncatedBinaryArray;
+  Check(!ReadText(truncatedBinaryArray, arrayHeader + "True\nElementDataFile = LOCAL\n12345678"),
+        "Reject truncated binary array");
+
+  for (const char * const size : { "Length = -1", "Length = 1073741825", "Length = 1e300", "Length = 65536\nElementNumberOfChannels = 65537",
+                                   "Length = 3\nElementNumberOfChannels = 0" })
+  {
+    MetaArray badSize;
+    Check(!ReadText(badSize, std::string("ObjectType = Array\n") + size +
+                               "\nElementType = MET_FLOAT\nBinaryData = False\nElementDataFile = LOCAL\n1 2 3 4 5 6 7 8 \n"),
+          std::string("Reject array with ") + size);
+  }
+  MetaArray stringArray;
+  Check(!ReadText(stringArray, "ObjectType = Array\nLength = 2\nElementType = MET_STRING\nBinaryData = False\n"
+                               "ElementDataFile = LOCAL\n123456789 123456789 \n"),
+        "Reject array of strings");
+  MetaImage stringImage;
+  Check(!ReadText(stringImage, "ObjectType = Image\nNDims = 1\nDimSize = 2\nElementType = MET_STRING\nBinaryData = False\n"
+                               "ElementDataFile = LOCAL\n123456789 123456789 \n"),
+        "Reject image of strings");
+
+  const std::string points = "\nPoints = \n1 2 3 4 5 6 7\n";
+  const std::string rgba = "NDims = 3\nPointDim = x y z red green blue alpha\nNPoints = ";
+  TestCounts<MetaBlob>("blob NPoints", "ObjectType = Blob\n" + rgba, points);
+  TestCounts<MetaLandmark>("landmark NPoints", "ObjectType = Landmark\n" + rgba, points);
+  TestCounts<MetaLine>("line NPoints", "ObjectType = Line\n" + rgba, points);
+  TestCounts<MetaSurface>("surface NPoints", "ObjectType = Surface\n" + rgba, points);
+  TestCounts<MetaTube>("tube NPoints", "ObjectType = Tube\n" + rgba, points);
+  TestCounts<MetaDTITube>("DTI tube NPoints", "ObjectType = Tube\nObjectSubType = DTI\n" + rgba, points);
+  TestCounts<MetaTubeGraph>("tube graph NPoints", "ObjectType = TubeGraph\nNDims = 3\nPointDim = Node r p\nNPoints = ", points);
+  TestCounts<MetaTransform>(
+    "transform NParameters", "ObjectType = Transform\nNDims = 3\nNParameters = ", "\nParameters = \n1 2 3\n");
+  TestCounts<MetaTransform>("binary transform NParameters",
+                            "ObjectType = Transform\nNDims = 3\nBinaryData = True\nNParameters = ",
+                            "\nParameters = \n" + std::string(24, '\0'));
+
+  // After the last value of a block, the readers skip to the end of the line, so
+  // that value is followed by a space, as the writers do.
+  const std::string mesh = "ObjectType = Mesh\nNDims = 3\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\n"
+                           "CellDataType = MET_FLOAT\nNCellTypes = 1\nPointDim = ID x y ...\nNPoints = ";
+  const std::string meshCells = "1\nPoints = \n0 1 2 3 \nCellType = LNE\nNCells = ";
+  const std::string meshLinks = meshCells + "1\nCells = \n0 5 6 \nNCellLinks = ";
+  TestCounts<MetaMesh>("mesh NPoints", mesh, "\nPoints = \n0 1 2 3\n");
+  TestCounts<MetaMesh>("mesh NCells", mesh + meshCells, "\nCells = \n0 5 6\n");
+  TestCounts<MetaMesh>("mesh NCellLinks", mesh + meshLinks, "\nCellLinks = \n0 2 8 9\n");
+  for (const char * const count : { "-1", "3", "2000000000" })
+  {
+    MetaMesh badLink;
+    Check(!ReadText(badLink, mesh + meshLinks + "1\nCellLinks = \n0 " + count + " 8 9\n"),
+          std::string("Reject mesh cell link count ") + count);
+  }
+  MetaMesh   completeMesh;
+  const bool meshRead = ReadText(completeMesh, mesh + meshLinks + "1\nCellLinks = \n0 2 8 9\n");
+  Check(meshRead && completeMesh.GetPoints().front()->m_X[2] == 3 &&
+          completeMesh.GetCells(MET_LINE_CELL).front()->m_PointsId[1] == 6 &&
+          completeMesh.GetCellLinks().front()->m_Links.back() == 9,
+        "Read ASCII mesh");
+
+  const std::string contour = "ObjectType = Contour\nNDims = 2\nClosed = 0\n"
+                              "ControlPointDim = id x y xp yp v1 v2 r g b a\nNControlPoints = ";
+  const std::string interpolated = "1\nControlPoints = \n1 2 3 4 5 6 7 8 9 10 11 \nInterpolation = MET_EXPLICIT\n"
+                                   "InterpolatedPointDim = id x y r g b a\nNInterpolatedPoints = ";
+  TestCounts<MetaContour>("contour NControlPoints", contour, "\nControlPoints = \n1 2 3 4 5 6 7 8 9 10 11\n");
+  TestCounts<MetaContour>(
+    "contour NInterpolatedPoints", contour + interpolated, "\nInterpolatedPoints = \n1 2 3 4 5 6 7\n");
+  MetaContour completeContour;
+  Check(ReadText(completeContour, contour + interpolated + "1\nInterpolatedPoints = \n1 2 3 4 5 6 7\n") &&
+          completeContour.GetControlPoints().front()->m_X[1] == 3 &&
+          completeContour.GetInterpolatedPoints().front()->m_Color[3] == 7,
+        "Read ASCII contour");
+}
+
 void
 RemoveFiles()
 {
@@ -804,7 +955,7 @@ RemoveFiles()
        { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw", "roi.mhd", "roi1.raw",
          "roi3.raw", "roi5.raw", "roi7.raw",
          "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha", "shortcompressed.mha",
-         "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
+         "text.meta", "ascii.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
   {
     std::remove((std::string("testMeta16_") + name).c_str());
   }
@@ -830,6 +981,7 @@ main(int, char *[])
   TestSlicesInROI();
   TestShortCompressedData();
   TestTransformParameters();
+  TestTruncatedASCII();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

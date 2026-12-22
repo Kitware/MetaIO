@@ -395,10 +395,9 @@ MetaDTITube::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetCount("NPoints", &m_Fields, m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -513,6 +512,18 @@ MetaDTITube::M_Read()
   }
   else
   {
+    const int positionOfZ = this->GetPosition("z");
+    if (positionOfZ >= 0 && MET_GetASCIIRowSize(*m_ReadStream, m_NDims, pntDim, pntDim - 1) == pntDim - 1)
+    {
+      // The rows have no z column, so the columns after it move up.
+      m_Positions.erase(m_Positions.begin() + positionOfZ);
+      --pntDim;
+      for (j = 0; j < pntDim; j++)
+      {
+        m_Positions[j].second = static_cast<unsigned int>(j);
+      }
+    }
+
     for (j = 0; j < m_NPoints; j++)
     {
       if (m_Event)
@@ -520,10 +531,9 @@ MetaDTITube::M_Read()
         m_Event->SetCurrentIteration(static_cast<unsigned int>(j + 1));
       }
 
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        return false;
       }
 
 
@@ -548,8 +558,6 @@ MetaDTITube::M_Read()
 
       if (m_NDims == 3)
       {
-        const int positionOfZ = this->GetPosition("z");
-
         if (positionOfZ < 0)
         {
           std::cerr << "MetaDTITube: M_Read: 'z' not found." << '\n';

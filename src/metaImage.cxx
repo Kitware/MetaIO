@@ -2676,6 +2676,11 @@ MetaImage::M_Read()
   if (mF && mF->defined)
   {
     MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
+    if (m_ElementType == MET_STRING) // a value has no fixed size
+    {
+      std::cerr << "MetaImage: M_Read: ElementType must be numeric" << '\n';
+      return false;
+    }
   }
 
   mF = MET_GetFieldRecord("ElementDataFile", &m_Fields);

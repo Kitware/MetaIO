@@ -298,10 +298,9 @@ MetaTubeGraph::M_Read()
     m_Root = static_cast<int>(mF->value[0]);
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetCount("NPoints", &m_Fields, m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -418,13 +417,12 @@ MetaTubeGraph::M_Read()
         m_Event->SetCurrentIteration(j + 1);
       }
 
-      auto * pnt = new TubeGraphPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        return false;
       }
+
+      auto * pnt = new TubeGraphPnt(m_NDims);
 
       if (posGraphNode != -1)
       {

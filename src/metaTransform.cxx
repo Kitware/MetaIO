@@ -435,10 +435,10 @@ MetaTransform::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NParameters", &m_Fields);
-  if (mF->defined)
+  int numberOfParameters = 0;
+  if (!MET_GetCount("NParameters", &m_Fields, numberOfParameters))
   {
-    parametersDimension = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("GridSpacing", &m_Fields);
@@ -479,45 +479,35 @@ MetaTransform::M_Read()
   }
 
 
-  mF = MET_GetFieldRecord("Order", &m_Fields);
-  if (mF->defined)
+  int order = static_cast<int>(transformOrder);
+  if (!MET_GetCount("Order", &m_Fields, order))
   {
-    transformOrder = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
+  transformOrder = static_cast<unsigned int>(order);
 
-  delete[] parameters;
-
-  parameters = new double[parametersDimension];
-
-  if (m_BinaryData)
+  // Grow with the data that is present, not with the count in the header.
+  std::vector<double> values;
+  for (int k = 0; k < numberOfParameters; k++)
   {
-    char * _data = new char[parametersDimension * sizeof(double)];
-    m_ReadStream->read(_data, parametersDimension * sizeof(double));
-
-    auto gc = static_cast<unsigned int>(m_ReadStream->gcount());
-    if (gc != parametersDimension * sizeof(double))
+    double value;
+    if (m_BinaryData)
     {
-      std::cout << "MetaTransform: m_Read: data not read completely" << '\n';
-      std::cout << "   ideal = " << parametersDimension * sizeof(double) << " : actual = " << gc << '\n';
-      delete[] _data;
+      m_ReadStream->read(reinterpret_cast<char *>(&value), sizeof(double));
+      if (m_ReadStream->gcount() != static_cast<std::streamsize>(sizeof(double)))
+      {
+        std::cout << "MetaTransform: M_Read: data not read completely" << '\n';
+        return false;
+      }
+      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
+    }
+    else if (!MET_ReadASCIIValues(*m_ReadStream, 1, &value))
+    {
       return false;
     }
-
-    for (unsigned int j = 0; j < parametersDimension; j++)
-    {
-      memcpy(&parameters[j], &_data[j * sizeof(double)], sizeof(double));
-      MET_SwapByteIfSystemMSB(&parameters[j], MET_DOUBLE);
-    }
-    delete[] _data;
+    values.push_back(value);
   }
-  else
-  {
-    for (unsigned int k = 0; k < parametersDimension; k++)
-    {
-      *m_ReadStream >> parameters[k];
-      m_ReadStream->get();
-    }
-  }
+  Parameters(static_cast<unsigned int>(numberOfParameters), values.data());
 
   /*
       char c = ' ';

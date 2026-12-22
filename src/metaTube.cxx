@@ -589,10 +589,9 @@ MetaTube::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetCount("NPoints", &m_Fields, m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -883,10 +882,9 @@ MetaTube::M_Read()
         m_Event->SetCurrentIteration(static_cast<unsigned int>(j + 1));
       }
 
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        return false;
       }
 
       auto * pnt = new TubePnt(m_NDims);

@@ -366,10 +366,9 @@ MetaContour::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NControlPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetCount("NControlPoints", &m_Fields, m_NControlPoints))
   {
-    m_NControlPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ControlPointDim", &m_Fields);
@@ -397,7 +396,7 @@ MetaContour::M_Read()
 
   if (m_BinaryData)
   {
-    if (m_NControlPoints < 0 || m_NControlPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
+    if (m_NControlPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
     {
       std::cout << "MetaContour: M_Read: NControlPoints is out of range" << '\n';
       return false;
@@ -492,17 +491,16 @@ MetaContour::M_Read()
   }
   else
   {
-    auto * v = new float[pntDim];
+    std::vector<float> v(static_cast<size_t>(pntDim));
 
     for (int j = 0; j < m_NControlPoints; j++)
     {
-      auto * pnt = new ContourControlPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get(); // char c =
+        return false;
       }
+
+      auto * pnt = new ContourControlPnt(m_NDims);
 
       unsigned long pos = 0;
       pnt->m_Id = static_cast<unsigned int>(v[pos]);
@@ -535,8 +533,6 @@ MetaContour::M_Read()
 
       m_ControlPointsList.push_back(pnt);
     }
-
-    delete[] v;
 
     char c = ' ';
     while ((c != '\n') && m_ReadStream->good())
@@ -578,10 +574,9 @@ MetaContour::M_Read()
 
     MET_Read(*m_ReadStream, &m_Fields);
 
-    mF = MET_GetFieldRecord("NInterpolatedPoints", &m_Fields);
-    if (mF->defined)
+    if (!MET_GetCount("NInterpolatedPoints", &m_Fields, m_NInterpolatedPoints))
     {
-      m_NInterpolatedPoints = static_cast<int>(mF->value[0]);
+      return false;
     }
 
     mF = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields);
@@ -606,8 +601,7 @@ MetaContour::M_Read()
 
     if (m_BinaryData)
     {
-      if (m_NInterpolatedPoints < 0 ||
-          m_NInterpolatedPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
+      if (m_NInterpolatedPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
       {
         std::cout << "MetaContour: M_Read: NInterpolatedPoints is out of range" << '\n';
         return false;
@@ -676,17 +670,16 @@ MetaContour::M_Read()
     }
     else
     {
-      auto * v = new float[pntDim];
+      std::vector<float> v(static_cast<size_t>(pntDim));
 
       for (int j = 0; j < m_NInterpolatedPoints; j++)
       {
-        auto * pnt = new ContourInterpolatedPnt(m_NDims);
-
-        for (int k = 0; k < pntDim; k++)
+        if (!MET_ReadASCIIValues(*m_ReadStream, pntDim, v.data()))
         {
-          *m_ReadStream >> v[k];
-          m_ReadStream->get(); // char c =
+          return false;
         }
+
+        auto * pnt = new ContourInterpolatedPnt(m_NDims);
 
         unsigned long pos = 0;
         pnt->m_Id = static_cast<unsigned int>(v[pos]);
@@ -707,8 +700,6 @@ MetaContour::M_Read()
 
         m_InterpolatedPointsList.push_back(pnt);
       }
-
-      delete[] v;
 
       char c = ' ';
       while ((c != '\n') && m_ReadStream->good())

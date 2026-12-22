@@ -983,6 +983,46 @@ MET_StringToWordArray(const char * s, int * n, char *** val)
   return true;
 }
 
+int
+MET_GetASCIIRowSize(std::istream & _fp, int _nDims, int _named, int _written)
+{
+  if (_nDims >= 3 || _named <= _written)
+  {
+    return _named;
+  }
+  const std::streampos position = _fp.tellg();
+  std::string          line;
+  std::getline(_fp >> std::ws, line);
+  _fp.clear();
+  _fp.seekg(position);
+
+  std::istringstream values(line);
+  std::string        value;
+  int                count = 0;
+  while (values >> value)
+  {
+    ++count;
+  }
+  return count == _written ? _written : _named;
+}
+
+bool
+MET_GetCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int & _count)
+{
+  const MET_FieldRecordType * const field = MET_GetFieldRecord(_fieldName, _fields);
+  if (field == nullptr || !field->defined)
+  {
+    return true;
+  }
+  if (!(field->value[0] >= 0 && field->value[0] <= std::numeric_limits<int>::max()))
+  {
+    std::cerr << "MET_GetCount: " << _fieldName << " is out of range" << '\n';
+    return false;
+  }
+  _count = static_cast<int>(field->value[0]);
+  return true;
+}
+
 bool
 MET_ReadPointValues(std::istream &       _fp,
                     MET_ValueEnumType    _type,

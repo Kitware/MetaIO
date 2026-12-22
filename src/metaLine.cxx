@@ -254,10 +254,9 @@ MetaLine::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetCount("NPoints", &m_Fields, m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -289,12 +288,14 @@ MetaLine::M_Read()
     return false;
   }
 
-  float v[16];
+  // The position, NDims - 1 normals, and the color.
+  const int          valuesPerPoint = m_NDims * m_NDims + 4;
+  std::vector<float> v(static_cast<size_t>(valuesPerPoint));
 
   if (m_BinaryData)
   {
     std::vector<float> values;
-    if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, m_NDims * m_NDims + 4, values))
+    if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, valuesPerPoint, values))
     {
       std::cout << "MetaLine: M_Read: data not read completely" << '\n';
       return false;
@@ -331,44 +332,27 @@ MetaLine::M_Read()
   {
     for (int j = 0; j < m_NPoints; j++)
     {
+      if (!MET_ReadASCIIValues(*m_ReadStream, valuesPerPoint, v.data()))
+      {
+        return false;
+      }
+
       auto * pnt = new LinePnt(m_NDims);
-
-      int k;
-      int d;
-      for (k = 0; k < m_NDims; k++)
+      size_t index = 0;
+      for (int d = 0; d < m_NDims; d++)
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        pnt->m_X[d] = v[index++];
       }
-
-      // float* x = new float[m_NDims];
-      for (d = 0; d < m_NDims; d++)
+      for (int k = 0; k < m_NDims - 1; k++)
       {
-        pnt->m_X[d] = v[d];
-      }
-
-      // pnt.m_X = x;
-
-      for (k = 0; k < m_NDims - 1; k++)
-      {
-        for (int jj = 0; jj < m_NDims; jj++)
+        for (int d = 0; d < m_NDims; d++)
         {
-          *m_ReadStream >> v[jj];
-          m_ReadStream->get();
+          pnt->m_V[k][d] = v[index++];
         }
-
-        // float* n = new float[m_NDims];
-        for (d = 0; d < m_NDims; d++)
-        {
-          pnt->m_V[k][d] = v[d];
-        }
-        // pnt.m_V[k] = n;
       }
-      for (k = 0; k < 4; k++)
+      for (int k = 0; k < 4; k++)
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
-        pnt->m_Color[k] = v[k];
+        pnt->m_Color[k] = v[index++];
       }
 
       m_PointList.push_back(pnt);

@@ -182,6 +182,39 @@ MET_ReadPointValues(std::istream &       _fp,
                     int                  _valuesPerPoint,
                     std::vector<float> & _values);
 
+/** Get a count from a header field. A field that the header does not have
+ *  leaves _count unchanged. Returns false if the value is negative or does not
+ *  fit in an int. */
+METAIO_EXPORT
+bool
+MET_GetCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int & _count);
+
+/** Get the number of ASCII values per point. The writers leave out the z columns
+ *  of objects with fewer than 3 dimensions, but still name them in the default
+ *  PointDim. Returns _written if the next line has exactly that many values,
+ *  and _named otherwise. Does not move the stream. */
+METAIO_EXPORT
+int
+MET_GetASCIIRowSize(std::istream & _fp, int _nDims, int _named, int _written);
+
+/** Read _n ASCII values, each followed by one separator character. Returns
+ *  false if the stream ends or holds something else before the last value. */
+template <typename T>
+inline bool
+MET_ReadASCIIValues(std::istream & _fp, int _n, T * _values)
+{
+  for (int i = 0; i < _n; ++i)
+  {
+    if (!(_fp >> _values[i]))
+    {
+      std::cerr << "MET_ReadASCIIValues: data not read completely" << '\n';
+      return false;
+    }
+    _fp.get();
+  }
+  return true;
+}
+
 template <class T>
 void
 MET_StringToVector(const std::string & s, std::vector<T> & vec, const char separator = ',')

@@ -245,10 +245,9 @@ MetaSurface::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetCount("NPoints", &m_Fields, m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -311,15 +310,15 @@ MetaSurface::M_Read()
   }
   else
   {
+    const int rowSize = MET_GetASCIIRowSize(*m_ReadStream, m_NDims, pntDim, 2 * m_NDims + 4);
     for (int j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new SurfacePnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadASCIIValues(*m_ReadStream, rowSize, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get(); // char c =
+        return false;
       }
+
+      auto * pnt = new SurfacePnt(m_NDims);
 
       int d;
       for (d = 0; d < m_NDims; d++)
@@ -334,7 +333,7 @@ MetaSurface::M_Read()
 
       for (d = 0; d < 4; d++)
       {
-        if (d + 2 * m_NDims < pntDim)
+        if (d + 2 * m_NDims < rowSize)
         {
           pnt->m_Color[d] = v[d + 2 * m_NDims];
         }
