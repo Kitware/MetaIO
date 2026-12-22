@@ -150,6 +150,7 @@ MetaTransform::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -162,6 +163,7 @@ MetaTransform::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -174,6 +176,7 @@ MetaTransform::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -199,6 +202,7 @@ MetaTransform::M_SetupWriteFields()
     {
       if (*it == mF)
       {
+        delete *it;
         m_Fields.erase(it);
         break;
       }

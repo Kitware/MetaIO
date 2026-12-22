@@ -191,6 +191,7 @@ MetaTubeGraph::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -203,6 +204,7 @@ MetaTubeGraph::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -215,6 +217,7 @@ MetaTubeGraph::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
@@ -227,6 +230,7 @@ MetaTubeGraph::M_SetupWriteFields()
   {
     if (*it == mF)
     {
+      delete *it;
       m_Fields.erase(it);
       break;
     }
