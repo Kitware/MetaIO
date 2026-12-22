@@ -62,6 +62,126 @@ namespace METAIO_NAMESPACE
 {
 #endif
 
+// The slice file name pattern comes from the header and is used as a printf
+// format with one int argument, so allow at most one integer conversion.
+// Length modifiers are dropped because the argument is always int.
+static bool
+SlicePatternToFormat(const std::string & pattern, std::string & format)
+{
+  format.clear();
+  int    conversions = 0;
+  size_t p = 0;
+  while (p < pattern.size())
+  {
+    format += pattern[p];
+    if (pattern[p++] != '%')
+    {
+      continue;
+    }
+    if (p < pattern.size() && pattern[p] == '%')
+    {
+      format += pattern[p++];
+      continue;
+    }
+    while (p < pattern.size() && strchr("-+ #0", pattern[p]) != nullptr)
+    {
+      format += pattern[p++];
+    }
+    for (const bool precision : { false, true })
+    {
+      if (precision)
+      {
+        if (p >= pattern.size() || pattern[p] != '.')
+        {
+          break;
+        }
+        format += pattern[p++];
+      }
+      const size_t start = p;
+      while (p < pattern.size() && pattern[p] >= '0' && pattern[p] <= '9')
+      {
+        format += pattern[p++];
+      }
+      if (p - start > 3)
+      {
+        return false;
+      }
+    }
+    while (p < pattern.size() && strchr("hlLqjzt", pattern[p]) != nullptr)
+    {
+      ++p;
+    }
+    if (p >= pattern.size() || strchr("diouxXc", pattern[p]) == nullptr || ++conversions > 1)
+    {
+      return false;
+    }
+    format += pattern[p++];
+  }
+  return true;
+}
+
+// Parse the "pattern [min [max [step]]]" form of ElementDataFile. If all three
+// numbers are present, the pattern may contain spaces.
+static bool
+ParseSlicePattern(const std::string & elementDataFile,
+                  int                 numberOfSlices,
+                  std::string &       format,
+                  std::streamoff &    minV,
+                  std::streamoff &    maxV,
+                  std::streamoff &    stepV)
+{
+  int     nWrds;
+  char ** wrds;
+  MET_StringToWordArray(elementDataFile.c_str(), &nWrds, &wrds);
+  const std::vector<std::string> words(wrds, wrds + nWrds);
+  for (int i = 0; i < nWrds; i++)
+  {
+    delete[] wrds[i];
+  }
+  delete[] wrds;
+  if (words.empty())
+  {
+    return false;
+  }
+
+  std::string pattern = words[0];
+  size_t      firstNumber = 1;
+  if (words.size() >= 5)
+  {
+    firstNumber = words.size() - 3;
+    for (size_t i = 1; i < firstNumber; i++)
+    {
+      pattern += ' ' + words[i];
+    }
+    for (size_t i = firstNumber; i < words.size(); i++)
+    {
+      if (words[i].find_first_not_of("0123456789") != std::string::npos)
+      {
+        std::cerr << "MetaImage: Last three arguments in element data filename must be numbers!" << '\n';
+        return false;
+      }
+    }
+  }
+
+  // Slice numbers are formatted as int, but computing with them needs more bits.
+  std::streamoff numbers[3] = { 1, 0, 0 };
+  const size_t   count = words.size() - firstNumber;
+  for (size_t i = 0; i < count; i++)
+  {
+    const double value = atof(words[firstNumber + i].c_str());
+    if (!(value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max()))
+    {
+      return false;
+    }
+    numbers[i] = static_cast<std::streamoff>(value);
+  }
+  minV = numbers[0];
+  maxV = count >= 2 ? numbers[1] : minV + numberOfSlices - 1;
+  // A range with one file per slice rounds down to a step of 0.
+  stepV = count >= 3 ? numbers[2] : std::max<std::streamoff>((maxV - minV) / std::max(numberOfSlices, 1), 1);
+  return stepV > 0 && SlicePatternToFormat(pattern, format);
+}
+
 // 1 Gigabyte is the maximum chunk to read/write in on function call
 constexpr static std::streamoff MaxIOChunk = 1024 * 1024 * 1024;
 
@@ -1313,7 +1433,6 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
     }
 
     int         i;
-    size_t      j;
     bool        usePath;
     std::string pathName;
     std::string fName;
@@ -1412,69 +1531,29 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
       MET_SizeOfType(m_ElementType, &typeSize);
       const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
 
-      int         nWrds;
-      char **     wrds;
-      int         minV = 1;
-      int         maxV = m_DimSize[m_NDims - 1];
-      int         stepV = 1;
+      std::string    format;
+      std::streamoff minV;
+      std::streamoff maxV;
+      std::streamoff stepV;
+      const int      numberOfSlices = m_DimSize[m_NDims - 1];
+      if (!ParseSlicePattern(m_ElementDataFileName, numberOfSlices, format, minV, maxV, stepV))
+      {
+        std::cerr << "MetaImage: Read: invalid slice file name pattern or range" << '\n';
+        return false;
+      }
+      // The range may name more files than there are slices, but not fewer.
+      const std::streamoff lastV = minV + (static_cast<std::streamoff>(numberOfSlices) - 1) * stepV;
+      if (lastV > maxV || lastV > std::numeric_limits<int>::max())
+      {
+        std::cerr << "MetaImage: Read: slice range is shorter than the image" << '\n';
+        return false;
+      }
+
       std::string s;
       auto *      readStreamTemp = new METAIO_STREAM::ifstream;
-      MET_StringToWordArray(m_ElementDataFileName.c_str(), &nWrds, &wrds);
-      if (nWrds >= 2)
+      for (int cnt = 0; cnt < numberOfSlices; cnt++)
       {
-        minV = static_cast<int>(atof(wrds[1]));
-        maxV = minV + m_DimSize[m_NDims - 1] - 1;
-      }
-      if (nWrds >= 3)
-      {
-        maxV = static_cast<int>(atof(wrds[2]));
-        stepV = (maxV - minV) / (m_DimSize[m_NDims - 1]);
-      }
-      if (nWrds >= 4)
-      {
-        stepV = static_cast<int>(atof(wrds[3]));
-      }
-      if (nWrds >= 5)
-      {
-        // In this case, the filename must have had spaces in the
-        // name.  The filename was parsed into multiple pieces by the
-        // MET_StringToWordArray, which parses based on spaces.
-        // Thus, we need to reconstruct the filename in this case.
-        // The last three wrds must be numbers.  If they are not, we give an error.
-        for (i = nWrds - 3; i < nWrds; i++)
-        {
-          for (j = 0; j < strlen(wrds[i]); j++)
-          {
-            if (!isdigit(wrds[i][j]))
-            {
-              std::cerr << "MetaImage: Read: Last three arguments in element data filename must be numbers!" << '\n';
-              return false;
-            }
-          }
-        }
-        stepV = static_cast<int>(atof(wrds[nWrds - 1]));
-        maxV = static_cast<int>(atof(wrds[nWrds - 2]));
-        minV = static_cast<int>(atof(wrds[nWrds - 3]));
-        for (i = 1; i < nWrds - 3; i++)
-        {
-          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
-          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
-        }
-      }
-      // If the specified size of the third dimension is less than the size
-      // specified by the regular expression, we should only read a volume with the specified
-      // size.  Otherwise, the code will crash when trying to fill m_ElementData more than it can hold.
-      // Therefore, we modify maxV to ensure that the images spanned by minV:stepV:maxV are less than or equal
-      // to the size in the last dimension.
-      int numberOfImages = 1 + (maxV - minV) / stepV;
-      if (numberOfImages > m_DimSize[m_NDims - 1])
-      {
-        maxV = (m_DimSize[m_NDims - 1] - 1) * stepV + minV;
-      }
-      int cnt = 0;
-      for (i = minV; i <= maxV; i += stepV)
-      {
-        s = string_format(wrds[0], i);
+        s = string_format(format, static_cast<int>(minV + cnt * stepV));
         if (usePath && !FileIsFullPath(s.c_str()))
         {
           fName = pathName + s;
@@ -1488,11 +1567,6 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
         {
           std::cerr << "MetaImage: Read: cannot construct file" << '\n';
           delete readStreamTemp;
-          for (i = 0; i < nWrds; i++)
-          {
-            delete[] wrds[i];
-          }
-          delete[] wrds;
           return false;
         }
 
@@ -1502,24 +1576,12 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
         {
           readStreamTemp->close();
           delete readStreamTemp;
-          for (i = 0; i < nWrds; i++)
-          {
-            delete[] wrds[i];
-          }
-          delete[] wrds;
           return false;
         }
-
-        cnt++;
 
         readStreamTemp->close();
       }
       delete readStreamTemp;
-      for (i = 0; i < nWrds; i++)
-      {
-        delete[] wrds[i];
-      }
-      delete[] wrds;
     }
     else
     {
@@ -2972,7 +3034,6 @@ MetaImage::ReadROIStream(int *           _indexMin,
     // Streaming related. We need to update some of the fields
     std::streamoff quantity = 1;
     int            i;
-    size_t         j;
     for (i = 0; i < m_NDims; i++)
     {
       quantity *= (_indexMax[i] - _indexMin[i] + 1);
@@ -3078,62 +3139,31 @@ MetaImage::ReadROIStream(int *           _indexMin,
       MET_SizeOfType(m_ElementType, &typeSize);
       const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
 
-      int         nWrds;
-      char **     wrds;
-      int         minV = 1;
-      int         maxV;
-      int         stepV = 1;
-      std::string s;
-      auto *      readStreamTemp = new METAIO_STREAM::ifstream;
-      MET_StringToWordArray(m_ElementDataFileName.c_str(), &nWrds, &wrds);
-      if (nWrds >= 2)
+      std::string    format;
+      std::streamoff minV;
+      std::streamoff maxV;
+      std::streamoff stepV;
+      if (!ParseSlicePattern(m_ElementDataFileName, m_DimSize[m_NDims - 1], format, minV, maxV, stepV))
       {
-        minV = static_cast<int>(atof(wrds[1]));
+        std::cerr << "MetaImage: ReadROI: invalid slice file name pattern or range" << '\n';
+        return false;
       }
-      if (nWrds >= 3)
-      {
-        maxV = static_cast<int>(atof(wrds[2]));
-        stepV = (maxV - minV) / (m_DimSize[m_NDims - 1]);
-      }
-      if (nWrds >= 4)
-      {
-        stepV = static_cast<int>(atof(wrds[3]));
-      }
-      if (nWrds >= 5)
-      {
-        // In this case, the filename must have had spaces in the
-        // name.  The filename was parsed into multiple pieces by the
-        // MET_StringToWordArray, which parses based on spaces.
-        // Thus, we need to reconstruct the filename in this case.
-        // The last three wrds must be numbers.  If they are not, we give an error.
-        for (i = nWrds - 3; i < nWrds; i++)
-        {
-          for (j = 0; j < strlen(wrds[i]); j++)
-          {
-            if (!isdigit(wrds[i][j]))
-            {
-              std::cerr << "MetaImage: Read: Last three arguments must be numbers!" << '\n';
-              continue;
-            }
-          }
-        }
-        stepV = static_cast<int>(atof(wrds[nWrds - 1]));
-        minV = static_cast<int>(atof(wrds[nWrds - 3]));
-        for (i = 1; i < nWrds - 3; i++)
-        {
-          std::strncat(wrds[0], " ", METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
-          std::strncat(wrds[0], wrds[i], METAIO_MAX_WORD_SIZE - strlen(wrds[0]) - 1);
-        }
-      }
-      int cnt = 0;
 
       // Uses the _indexMin and _indexMax
       minV += _indexMin[m_NDims - 1];
-      maxV = minV + (_indexMax[m_NDims - 1] - _indexMin[m_NDims - 1]) * stepV;
-
-      for (i = minV; i <= maxV; i += stepV)
+      const std::streamoff numberOfSlices = static_cast<std::streamoff>(_indexMax[m_NDims - 1]) - _indexMin[m_NDims - 1] + 1;
+      if (minV < std::numeric_limits<int>::min() ||
+          minV + (numberOfSlices - 1) * stepV > std::numeric_limits<int>::max())
       {
-        s = string_format(wrds[0], i);
+        std::cerr << "MetaImage: ReadROI: slice number is out of range" << '\n';
+        return false;
+      }
+
+      std::string s;
+      auto *      readStreamTemp = new METAIO_STREAM::ifstream;
+      for (std::streamoff cnt = 0; cnt < numberOfSlices; cnt++)
+      {
+        s = string_format(format, static_cast<int>(minV + cnt * stepV));
         if (usePath && !FileIsFullPath(s.c_str()))
         {
           fName = pathName + s;
@@ -3148,11 +3178,6 @@ MetaImage::ReadROIStream(int *           _indexMin,
         if (!readStreamTemp->is_open())
         {
           std::cerr << "MetaImage: Read: cannot construct file" << '\n';
-          for (i = 0; i < nWrds; i++)
-          {
-            delete[] wrds[i];
-          }
-          delete[] wrds;
           delete readStreamTemp;
           return false;
         }
@@ -3181,28 +3206,15 @@ MetaImage::ReadROIStream(int *           _indexMin,
           delete[] indexMin;
           delete[] indexMax;
           readStreamTemp->close();
-          for (i = 0; i < nWrds; i++)
-          {
-            delete[] wrds[i];
-          }
-          delete[] wrds;
           delete readStreamTemp;
           return false;
         }
-
-        cnt++;
 
         delete[] indexMin;
         delete[] indexMax;
 
         readStreamTemp->close();
       }
-
-      for (i = 0; i < nWrds; i++)
-      {
-        delete[] wrds[i];
-      }
-      delete[] wrds;
 
       delete readStreamTemp;
     }
