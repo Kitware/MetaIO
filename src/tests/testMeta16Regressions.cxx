@@ -526,6 +526,48 @@ TestPointElementTypes()
 }
 
 void
+TestMeshAndContourCounts()
+{
+  const std::string header = "ObjectType = Mesh\nNDims = 3\nBinaryData = True\nPointType = MET_FLOAT\n"
+                             "PointDataType = MET_FLOAT\nCellDataType = MET_FLOAT\nNCellTypes = 0\nPointDim = ID x y ...\n";
+  const std::string noPoints = header + "NPoints = 0\nPoints = \n";
+  const std::string zeros(16, '\0');
+
+  MetaMesh points;
+  Check(!ReadText(points, header + "NPoints = 268435457\nPoints = \n" + zeros), "Reject overflowing mesh NPoints");
+  MetaMesh links;
+  Check(!ReadText(links, noPoints + "NCellLinks = 50\nCellLinksSize = 4\nCellLinks = \n" + zeros + "\n"),
+        "Reject mesh NCellLinks larger than its data");
+  MetaMesh pointData;
+  Check(!ReadText(pointData, noPoints + "NPointData = 50\nPointDataSize = 16\nPointData = \n" + zeros + "\n"),
+        "Reject mesh NPointData larger than its data");
+  MetaMesh cellData;
+  Check(!ReadText(cellData, noPoints + "NCellData = 50\nCellDataSize = 16\nCellData = \n" + zeros + "\n"),
+        "Reject mesh NCellData larger than its data");
+
+  // The remaining counts wrap around to the size of the data in 32-bit arithmetic.
+  MetaMesh cells;
+  Check(!ReadText(cells,
+                  "ObjectType = Mesh\nNDims = 3\nBinaryData = True\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\n"
+                  "CellDataType = MET_FLOAT\nNCellTypes = 1\nPointDim = ID x y ...\nNPoints = 0\nPoints = \n"
+                  "CellType = VRTX\nNCells = 536870913\nCells = \n" +
+                    std::string(8, '\0')),
+        "Reject overflowing mesh NCells");
+
+  const std::string contour = "ObjectType = Contour\nNDims = 3\nBinaryData = True\nClosed = 0\n"
+                              "ControlPointDim = id x y z xp yp zp v1 v2 v3 r g b a\nNControlPoints = ";
+  MetaContour controlPoints;
+  Check(!ReadText(controlPoints, contour + "76695845\nControlPoints = \n" + std::string(24, '\0')),
+        "Reject overflowing contour NControlPoints");
+  MetaContour interpolatedPoints;
+  Check(!ReadText(interpolatedPoints,
+                  contour + "0\nControlPoints = \nInterpolation = MET_EXPLICIT\nInterpolatedPointDim = id x y z r g b a\n"
+                            "NInterpolatedPoints = 134217729\nInterpolatedPoints = \n" +
+                    std::string(32, '\0')),
+        "Reject overflowing contour NInterpolatedPoints");
+}
+
+void
 TestTransformParameters()
 {
   const double  first[3] = { 1, 2, 3 };
@@ -555,6 +597,7 @@ main(int, char *[])
   TestPointDimColumns();
   TestFixedSizeMembers();
   TestPointElementTypes();
+  TestMeshAndContourCounts();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
