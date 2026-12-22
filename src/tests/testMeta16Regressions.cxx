@@ -201,6 +201,23 @@ TestMalformedHeaders()
     delete[] words[i];
   }
   delete[] words;
+
+  const struct
+  {
+    const char * text;
+    int          count;
+  } spacings[] = { { "", 0 }, { "   ", 0 }, { "a", 1 }, { " a b", 2 }, { "a b  ", 2 }, { "a   b", 2 }, { "  a  b    c ", 3 } };
+  for (const auto & spacing : spacings)
+  {
+    const bool ok = MET_StringToWordArray(spacing.text, &nWords, &words);
+    Check(ok && nWords == spacing.count && (nWords == 0 || words[nWords - 1][0] == 'a' + nWords - 1),
+          std::string("MET_StringToWordArray splits '") + spacing.text + "'");
+    for (int i = 0; i < nWords; ++i)
+    {
+      delete[] words[i];
+    }
+    delete[] words;
+  }
 }
 
 void
