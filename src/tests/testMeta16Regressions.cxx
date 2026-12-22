@@ -1,6 +1,7 @@
 // Regression tests for UTF-8 field values, '%' in directory names, and
 // malformed headers.
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -730,6 +731,15 @@ TestTransformParameters()
   Check(transform.Write("testMeta16_transform.tfm") && transformRead.Read("testMeta16_transform.tfm") &&
           transformRead.NParameters() == 2 && transformRead.Parameters()[1] == 5,
         "Write and read transform parameters");
+
+  const double  values[4] = { 0.5, -1234.25, 1e-30, 1e300 };
+  MetaTransform binary(3);
+  binary.BinaryData(true);
+  binary.Parameters(4, values);
+  MetaTransform binaryRead;
+  Check(binary.Write("testMeta16_transform.tfm") && binaryRead.Read("testMeta16_transform.tfm") &&
+          binaryRead.NParameters() == 4 && std::equal(values, values + 4, binaryRead.Parameters()),
+        "Write and read binary transform parameters");
 }
 
 void

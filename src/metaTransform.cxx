@@ -312,16 +312,13 @@ MetaTransform::M_Write()
   /** Then copy all points */
   if (m_BinaryData)
   {
-    char *       data = new char[parametersDimension * sizeof(double)];
-    unsigned int j = 0;
     for (unsigned int i = 0; i < parametersDimension; i++)
     {
-      data[j] = static_cast<char>(parameters[i]);
-      j += sizeof(double);
+      double value = parameters[i];
+      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
+      m_WriteStream->write(reinterpret_cast<const char *>(&value), sizeof(double));
     }
-    m_WriteStream->write(data, parametersDimension * sizeof(double));
     m_WriteStream->write("\n", 1);
-    delete[] data;
   }
   else
   {
@@ -506,12 +503,10 @@ MetaTransform::M_Read()
       return false;
     }
 
-    unsigned long k = 0;
-
     for (unsigned int j = 0; j < parametersDimension; j++)
     {
-      parameters[j] = _data[k];
-      k += sizeof(double);
+      memcpy(&parameters[j], &_data[j * sizeof(double)], sizeof(double));
+      MET_SwapByteIfSystemMSB(&parameters[j], MET_DOUBLE);
     }
     delete[] _data;
   }
