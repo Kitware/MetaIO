@@ -982,6 +982,47 @@ TestSlicesInROI()
 }
 
 void
+TestTextImageROI()
+{
+  // Pixel (x, y) has the channels 10 * y + x and 100 + 10 * y + x.
+  std::string text = "ObjectType = Image\nNDims = 2\nBinaryData = False\nDimSize = 4 4\nElementNumberOfChannels = 2\n"
+                     "ElementType = MET_DOUBLE\nElementDataFile = LOCAL\n";
+  for (int y = 0; y < 4; ++y)
+  {
+    for (int x = 0; x < 4; ++x)
+    {
+      text += std::to_string(10 * y + x) + ' ' + std::to_string(100 + 10 * y + x) + ' ';
+    }
+  }
+  const std::string complete = text;
+  std::ofstream("testMeta16_text.meta", std::ios::binary) << complete;
+
+  const char * const fileName = "testMeta16_text.meta";
+  int                partMin[2] = { 1, 2 };
+  int                partMax[2] = { 2, 3 };
+  double             part[8] = {};
+  MetaImage          partRead;
+  Check(partRead.ReadROI(partMin, partMax, fileName, true, part) && part[0] == 21 && part[1] == 121 && part[2] == 22 &&
+          part[7] == 132,
+        "Read ASCII ROI");
+
+  int       sampledMin[2] = { 0, 0 };
+  int       sampledMax[2] = { 1, 1 };
+  double    sampled[8] = {};
+  MetaImage sampledRead;
+  Check(sampledRead.ReadROI(sampledMin, sampledMax, fileName, true, sampled, 2) && sampled[2] == 2 && sampled[4] == 20 &&
+          sampled[7] == 122,
+        "Read subsampled ASCII ROI");
+
+  // More values than pixels must not be written past the buffer.
+  MetaImage extra;
+  int       wholeMin[2] = { 0, 0 };
+  int       wholeMax[2] = { 3, 3 };
+  Check(ReadText(extra, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
+        "Read ASCII ROI with extra values");
+}
+
+void
 RemoveFiles()
 {
   const std::string directory = "testMeta16_2%concentration";
@@ -1031,6 +1072,7 @@ main(int, char *[])
   TestTextPointValues();
   TestTruncatedScenes();
   TestSlicesInROI();
+  TestTextImageROI();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

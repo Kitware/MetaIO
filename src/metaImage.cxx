@@ -3453,9 +3453,42 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
 
     delete[] currentIndex;
   }
+  else if (!m_BinaryData)
+  {
+    // ASCII values have no fixed size to seek by, so parse all of them up to the
+    // end of the region and keep those that are inside.
+    std::streamoff kept = 0;
+    const std::streamoff toKeep = readSize / elementNumberOfBytes;
+    for (std::streamoff pixel = 0; kept < toKeep; pixel++)
+    {
+      bool inside = true;
+      for (i = 0; i < m_NDims && inside; i++)
+      {
+        const std::streamoff index = pixel / m_SubQuantity[i] % m_DimSize[i];
+        inside = index >= _indexMin[i] && index <= _indexMax[i] && (index - _indexMin[i]) % subSamplingFactor == 0;
+      }
+      for (int channel = 0; channel < m_ElementNumberOfChannels; channel++)
+      {
+        double tf = 0;
+        if (!MET_ReadTextValue(*_fstream, tf))
+        {
+          std::cerr << "MetaImage: M_ReadElementsROI: data not read completely" << '\n';
+          return false;
+        }
+        _fstream->get();
+        if (inside)
+        {
+          MET_DoubleToValue(tf, m_ElementType, _data, kept * m_ElementNumberOfChannels + channel);
+        }
+      }
+      if (inside)
+      {
+        ++kept;
+      }
+    }
+  }
   else // if not compressed
   {
-    double tf = 0;
     MET_SizeOfType(m_ElementType, &elementSize);
 
     char * data = static_cast<char *>(_data);
@@ -3497,63 +3530,31 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
       // Read a line
       if (subSamplingFactor > 1)
       {
-        if (!m_BinaryData) // Not binary data
-        {
-          for (i = 0; i < elementsToRead; i += subSamplingFactor)
-          {
-            *_fstream >> tf;
-            MET_DoubleToValue(tf, m_ElementType, _data, i);
+        char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
 
-            for (unsigned int j = 0; j < subSamplingFactor; j++)
-            {
-              _fstream->get();
-            }
+        _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
+
+        for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
+             p += (subSamplingFactor * elementNumberOfBytes))
+        {
+          for (int s = 0; s < elementNumberOfBytes; s++)
+          {
+            *data = subdata[p + s];
+            gc++;
+            data++;
           }
         }
-        else // Binary data
-        {
-          char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
-
-          _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
-
-          for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
-               p += (subSamplingFactor * elementNumberOfBytes))
-          {
-            for (int s = 0; s < elementNumberOfBytes; s++)
-            {
-              *data = subdata[p + s];
-              gc++;
-              data++;
-            }
-          }
-          delete[] subdata;
-        }
+        delete[] subdata;
       }
       else
       {
-        if (!m_BinaryData) // Not binary data
+        if (!M_ReadElementData(_fstream, data, elementsToRead))
         {
-          // anyone using ROI reading of ASCII??
-          // does this work? what about incrementing data?
-          // what about data sizes and random access of file?
-          std::streamoff blockSize = elementsToRead * m_ElementNumberOfChannels * elementSize;
-          if (!M_ReadElementData(_fstream, data, static_cast<size_t>(blockSize)))
-          {
-            delete[] currentIndex;
-            return false;
-          }
-          gc += blockSize;
+          delete[] currentIndex;
+          return false;
         }
-        else // binary data
-        {
-          if (!M_ReadElementData(_fstream, data, elementsToRead))
-          {
-            delete[] currentIndex;
-            return false;
-          }
-          gc += elementsToRead * elementNumberOfBytes;
-          data += elementsToRead * elementNumberOfBytes;
-        }
+        gc += elementsToRead * elementNumberOfBytes;
+        data += elementsToRead * elementNumberOfBytes;
       }
 
       // I don't think this check is really needed -BCL
