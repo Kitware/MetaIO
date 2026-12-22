@@ -433,6 +433,98 @@ TestFixedSizeMembers()
         "Reject FEM node with too many coordinates");
 }
 
+// Write two binary points as the given element type and read them back.
+template <typename TObject, typename TPoint>
+bool
+RoundTripPoints(MET_ValueEnumType elementType)
+{
+  const char * const fileName = "testMeta16_points.meta";
+  TObject            written(3);
+  written.BinaryData(true);
+  written.ElementType(elementType);
+  for (int p = 0; p < 2; ++p)
+  {
+    auto * point = new TPoint(3);
+    for (int d = 0; d < 3; ++d)
+    {
+      point->m_X[d] = static_cast<float>(10 * p + d + 1);
+    }
+    written.GetPoints().push_back(point);
+  }
+  if (!written.Write(fileName))
+  {
+    return false;
+  }
+
+  TObject read;
+  if (!read.Read(fileName) || read.GetPoints().size() != 2)
+  {
+    return false;
+  }
+  return read.GetPoints().front()->m_X[2] == 3 && read.GetPoints().back()->m_X[0] == 11 &&
+         read.GetPoints().back()->m_X[2] == 13;
+}
+
+void
+TestPointElementTypes()
+{
+  for (const auto elementType : { MET_FLOAT, MET_DOUBLE, MET_SHORT, MET_UCHAR })
+  {
+    const std::string suffix = std::string(" points stored as ") + MET_ValueTypeName[elementType];
+    Check(RoundTripPoints<MetaLine, LinePnt>(elementType), "Line" + suffix);
+    Check(RoundTripPoints<MetaSurface, SurfacePnt>(elementType), "Surface" + suffix);
+    Check(RoundTripPoints<MetaBlob, BlobPnt>(elementType), "Blob" + suffix);
+    Check(RoundTripPoints<MetaLandmark, LandmarkPnt>(elementType), "Landmark" + suffix);
+    Check(RoundTripPoints<MetaDTITube, DTITubePnt>(elementType), "DTI tube" + suffix);
+
+    MetaTubeGraph graph(3);
+    graph.BinaryData(true);
+    graph.ElementType(elementType);
+    for (int p = 0; p < 2; ++p)
+    {
+      auto * point = new TubeGraphPnt(3);
+      point->m_GraphNode = p + 5;
+      point->m_T[8] = static_cast<float>(p + 7);
+      graph.GetPoints().push_back(point);
+    }
+    MetaTubeGraph graphRead;
+    Check(graph.Write("testMeta16_graph.meta") && graphRead.Read("testMeta16_graph.meta") &&
+            graphRead.GetPoints().size() == 2 && graphRead.GetPoints().front()->m_GraphNode == 5 &&
+            graphRead.GetPoints().back()->m_GraphNode == 6 && graphRead.GetPoints().back()->m_T[8] == 8,
+          "Tube graph" + suffix);
+  }
+
+  // MetaTube has no ElementType setter, so build the file by hand.
+  const double doubles[6] = { 1, 2, 3, 11, 12, 13 };
+  MetaTube     doubleTube;
+  Check(ReadText(doubleTube,
+                 "ObjectType = Tube\nNDims = 3\nBinaryData = True\nPointDim = x y z\nElementType = MET_DOUBLE\n"
+                 "NPoints = 2\nPoints = \n" +
+                   std::string(reinterpret_cast<const char *>(doubles), sizeof(doubles)) + "\n") &&
+          doubleTube.GetPoints().size() == 2 && doubleTube.GetPoints().back()->m_X[2] == 13,
+        "Tube points stored as MET_DOUBLE");
+  doubleTube.BinaryData(true);
+  MetaTube doubleTubeRead;
+  Check(doubleTube.Write("testMeta16_tube.meta") && doubleTubeRead.Read("testMeta16_tube.meta") &&
+          doubleTubeRead.GetPoints().size() == 2 && doubleTubeRead.GetPoints().front()->m_X[0] == 1 &&
+          doubleTubeRead.GetPoints().back()->m_X[2] == 13,
+        "Rewrite tube points stored as MET_DOUBLE");
+
+  const std::string header = "ObjectType = Line\nNDims = 3\nBinaryData = True\nPointDim = x y z v1x v1y v1z\n";
+  MetaLine          unknownType;
+  Check(!ReadText(unknownType, header + "ElementType = MET_STRING\nNPoints = 1\nPoints = \n" + Repeat("0", 100)),
+        "Reject non-numeric point type");
+  MetaLine tooManyPoints;
+  Check(!ReadText(tooManyPoints, header + "ElementType = MET_FLOAT\nNPoints = 2000000000\nPoints = \n" + Repeat("0", 100)),
+        "Reject point count larger than the file");
+  MetaDTITube tooFewColumns;
+  Check(!ReadText(tooFewColumns,
+                  "ObjectType = Tube\nObjectSubType = DTI\nNDims = 3\nBinaryData = True\nPointDim = x y z tensor7\n"
+                  "NPoints = 1\nPoints = \n" +
+                    Repeat("0", 16)),
+        "Reject DTI tube without tensor columns");
+}
+
 void
 TestTransformParameters()
 {
@@ -462,6 +554,7 @@ main(int, char *[])
   TestLongUnknownKey();
   TestPointDimColumns();
   TestFixedSizeMembers();
+  TestPointElementTypes();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

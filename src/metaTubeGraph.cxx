@@ -164,6 +164,10 @@ MetaTubeGraph::M_SetupReadFields()
   m_Fields.push_back(mF);
 
   mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "ElementType", MET_STRING, false);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
   MET_InitReadField(mF, "PointDim", MET_STRING, true);
   m_Fields.push_back(mF);
 
@@ -244,6 +248,17 @@ MetaTubeGraph::M_SetupWriteFields()
     m_Fields.push_back(mF);
   }
 
+  // Only written when it is not the default, so that files with float points
+  // stay as they were.
+  if (m_ElementType != MET_FLOAT)
+  {
+    char s[255];
+    MET_TypeToString(m_ElementType, s);
+    mF = new MET_FieldRecordType;
+    MET_InitWriteField(mF, "ElementType", MET_STRING, strlen(s), s);
+    m_Fields.push_back(mF);
+  }
+
   if (strlen(m_PointDim) > 0)
   {
     mF = new MET_FieldRecordType;
@@ -287,6 +302,12 @@ MetaTubeGraph::M_Read()
   if (mF->defined)
   {
     m_NPoints = static_cast<int>(mF->value[0]);
+  }
+
+  mF = MET_GetFieldRecord("ElementType", &m_Fields);
+  if (mF && mF->defined)
+  {
+    MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
   }
 
   mF = MET_GetFieldRecord("PointDim", &m_Fields);
@@ -351,56 +372,42 @@ MetaTubeGraph::M_Read()
 
   if (m_BinaryData)
   {
-    int elementSize;
-    MET_SizeOfType(m_ElementType, &elementSize);
-    int readSize = m_NPoints * pntDim * elementSize;
-
-    char * _data = new char[readSize];
-    m_ReadStream->read(_data, readSize);
-
-    int gc = static_cast<int>(m_ReadStream->gcount());
-    if (gc != readSize)
+    std::vector<float> values;
+    if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values))
     {
-      std::cout << "MetaLine: m_Read: data not read completely" << '\n';
-      std::cout << "   ideal = " << readSize << " : actual = " << gc << '\n';
-      delete[] _data;
+      std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
       return false;
     }
 
-    double td;
     for (j = 0; j < static_cast<unsigned int>(m_NPoints); j++)
     {
-      auto * pnt = new TubeGraphPnt(m_NDims);
+      auto *       pnt = new TubeGraphPnt(m_NDims);
+      const size_t pntPos = static_cast<size_t>(j) * static_cast<size_t>(pntDim);
 
       if (posGraphNode != -1)
       {
-        MET_ValueToDouble(m_ElementType, _data, posGraphNode, &td);
-        pnt->m_GraphNode = static_cast<int>(td);
+        pnt->m_GraphNode = static_cast<int>(values[pntPos + posGraphNode]);
       }
 
       if (posR != -1)
       {
-        MET_ValueToDouble(m_ElementType, _data, posR, &td);
-        pnt->m_R = static_cast<float>(td);
+        pnt->m_R = values[pntPos + posR];
       }
 
       if (posP != -1)
       {
-        MET_ValueToDouble(m_ElementType, _data, posP, &td);
-        pnt->m_P = static_cast<float>(td);
+        pnt->m_P = values[pntPos + posP];
       }
 
       if (posTx != -1)
       {
         for (int r = 0; r < m_NDims * m_NDims; r++)
         {
-          MET_ValueToDouble(m_ElementType, _data, posTx + r, &td);
-          pnt->m_T[r] = static_cast<float>(td);
+          pnt->m_T[r] = values[pntPos + posTx + r];
         }
       }
       m_PointList.push_back(pnt);
     }
-    delete[] _data;
   }
   else
   {
@@ -495,17 +502,22 @@ MetaTubeGraph::M_Write()
     char * data = new char[dataSize];
     int    i = 0;
     int    d;
+    // Swap each value as a float before converting it, as MET_ReadPointValues expects.
+    const auto store = [&](float value) {
+      MET_SwapByteIfSystemMSB(&value, MET_FLOAT);
+      MET_DoubleToValueN(static_cast<double>(value), m_ElementType, data, dataSize, i++);
+    };
     while (it != itEnd)
     {
-      MET_DoubleToValueN(static_cast<double>((*it)->m_GraphNode), m_ElementType, data, dataSize, i++);
+      store(static_cast<float>((*it)->m_GraphNode));
 
-      MET_DoubleToValueN(static_cast<double>((*it)->m_R), m_ElementType, data, dataSize, i++);
+      store((*it)->m_R);
 
-      MET_DoubleToValueN(static_cast<double>((*it)->m_P), m_ElementType, data, dataSize, i++);
+      store((*it)->m_P);
 
       for (d = 0; d < m_NDims * m_NDims; d++)
       {
-        MET_DoubleToValueN(static_cast<double>((*it)->m_T[d]), m_ElementType, data, dataSize, i++);
+        store((*it)->m_T[d]);
       }
 
       ++it;
