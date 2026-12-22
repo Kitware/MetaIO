@@ -14,6 +14,7 @@
 #include <algorithm> // for std::min & std::max
 #include <cstring> // for memcpy
 #include <limits>
+#include <new> // for std::nothrow
 
 #if defined(__BORLANDC__) && (__BORLANDC__ >= 0x0580)
 #  include <mem.h>
@@ -139,13 +140,21 @@ MetaImage::InitHelper(int               _nDims,
   m_CompressionTable->compressedStream = nullptr;
   Clear();
 
-  if (_elementData == nullptr)
+  try
   {
-    InitializeEssential(_nDims, _dimSize, _elementSpacing, _elementType, _elementNumberOfChannels, nullptr, true);
+    InitializeEssential(_nDims,
+                        _dimSize,
+                        _elementSpacing,
+                        _elementType,
+                        _elementNumberOfChannels,
+                        _elementData,
+                        _elementData == nullptr);
   }
-  else
+  catch (...)
   {
-    InitializeEssential(_nDims, _dimSize, _elementSpacing, _elementType, _elementNumberOfChannels, _elementData, false);
+    // The destructor does not run when a constructor throws.
+    M_ResetValues();
+    throw;
   }
 }
 
@@ -193,11 +202,6 @@ MetaImage::MetaImage(int               _x,
   META_DEBUG_PRINT( "MetaImage()" );
 
   AddReservedKeywords(m_ImageReservedKeywords);
-  m_CompressionTable = new MET_CompressionTableType;
-  m_CompressionTable->compressedStream = nullptr;
-  m_CompressionTable->buffer = nullptr;
-  MetaImage::Clear();
-
   int ds[2];
   ds[0] = _x;
   ds[1] = _y;
@@ -206,14 +210,7 @@ MetaImage::MetaImage(int               _x,
   es[0] = _elementSpacingX;
   es[1] = _elementSpacingY;
 
-  if (_elementData == nullptr)
-  {
-    InitializeEssential(2, ds, es, _elementType, _elementNumberOfChannels, nullptr, true);
-  }
-  else
-  {
-    InitializeEssential(2, ds, es, _elementType, _elementNumberOfChannels, _elementData, false);
-  }
+  InitHelper(2, ds, es, _elementType, _elementNumberOfChannels, _elementData);
 }
 
 //
@@ -230,11 +227,6 @@ MetaImage::MetaImage(int               _x,
   META_DEBUG_PRINT( "MetaImage()" );
 
   AddReservedKeywords(m_ImageReservedKeywords);
-  m_CompressionTable = new MET_CompressionTableType;
-  m_CompressionTable->compressedStream = nullptr;
-  m_CompressionTable->buffer = nullptr;
-  MetaImage::Clear();
-
   int ds[3];
   ds[0] = _x;
   ds[1] = _y;
@@ -245,14 +237,7 @@ MetaImage::MetaImage(int               _x,
   es[1] = _elementSpacingY;
   es[2] = _elementSpacingZ;
 
-  if (_elementData == nullptr)
-  {
-    InitializeEssential(3, ds, es, _elementType, _elementNumberOfChannels, nullptr, true);
-  }
-  else
-  {
-    InitializeEssential(3, ds, es, _elementType, _elementNumberOfChannels, _elementData, false);
-  }
+  InitHelper(3, ds, es, _elementType, _elementNumberOfChannels, _elementData);
 }
 
 //
@@ -519,9 +504,27 @@ MetaImage::InitializeEssential(int               _nDims,
   m_ElementType = _elementType;
   m_ElementNumberOfChannels = _elementNumberOfChannels;
 
+  MET_SizeOfType(m_ElementType, &i);
+  const std::streamoff elementNumberOfBytes =
+    static_cast<std::streamoff>(std::max(i, 1)) * std::max(m_ElementNumberOfChannels, 1);
+  const std::streamoff maxQuantity =
+    static_cast<std::streamoff>(std::min<unsigned long long>(std::numeric_limits<std::streamoff>::max(),
+                                                             std::numeric_limits<size_t>::max())) /
+    elementNumberOfBytes;
+
   m_ElementSizeValid = true;
   for (i = 0; i < m_NDims; i++)
   {
+    if (_dimSize[i] < 0 || (_dimSize[i] > 0 && m_Quantity > maxQuantity / _dimSize[i]))
+    {
+      std::cerr << "MetaImage: InitializeEssential: image size is out of range" << '\n';
+      m_Quantity = 0;
+      if (_elementData == nullptr && _allocElementMemory)
+      {
+        throw std::bad_alloc();
+      }
+      return false;
+    }
     m_DimSize[i] = _dimSize[i];
     m_Quantity *= _dimSize[i];
     if (i > 0)
@@ -563,11 +566,12 @@ MetaImage::InitializeEssential(int               _nDims,
   {
     m_AutoFreeElementData = true;
     MET_SizeOfType(m_ElementType, &i);
-    m_ElementData = new char[static_cast<size_t>(m_Quantity * m_ElementNumberOfChannels * i)];
+    m_ElementData = new (std::nothrow) char[static_cast<size_t>(m_Quantity * m_ElementNumberOfChannels * i)];
     if (m_ElementData == nullptr)
     {
       std::cerr << "MetaImage:: M_Allocate:: Insufficient memory" << '\n';
-      return false;
+      m_Quantity = 0;
+      throw std::bad_alloc(); // the constructors have no other way to report it
     }
   }
   else
@@ -1289,15 +1293,23 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
 
   if (_readElements)
   {
-    if (_buffer == nullptr)
+    try
     {
-      InitializeEssential(
-        m_NDims, m_DimSize, m_ElementSpacing, m_ElementType, m_ElementNumberOfChannels, nullptr, true, false);
+      if (!InitializeEssential(m_NDims,
+                               m_DimSize,
+                               m_ElementSpacing,
+                               m_ElementType,
+                               m_ElementNumberOfChannels,
+                               _buffer,
+                               _buffer == nullptr,
+                               false))
+      {
+        return false;
+      }
     }
-    else
+    catch (const std::bad_alloc &)
     {
-      InitializeEssential(
-        m_NDims, m_DimSize, m_ElementSpacing, m_ElementType, m_ElementNumberOfChannels, _buffer, false, false);
+      return false;
     }
 
     int         i;
@@ -1340,16 +1352,16 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
       }
       std::string s;
       auto *      readStreamTemp = new METAIO_STREAM::ifstream;
-      int         elementSize;
-      MET_SizeOfType(m_ElementType, &elementSize);
-      elementSize *= m_ElementNumberOfChannels;
-      int totalFiles = 1;
+      int         typeSize;
+      MET_SizeOfType(m_ElementType, &typeSize);
+      const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
+      std::streamoff       totalFiles = 1;
       for (i = m_NDims; i > fileImageDim; i--)
       {
         totalFiles *= m_DimSize[i - 1];
       }
-      int filesRead = 0;
-      for (i = 0; i < totalFiles && !_stream->eof(); i++)
+      std::streamoff filesRead = 0;
+      for (std::streamoff fileIndex = 0; fileIndex < totalFiles && !_stream->eof(); fileIndex++)
       {
         std::getline(*_stream, s);
         if (!_stream->eof())
@@ -1373,7 +1385,7 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
             return false;
           }
           if (!M_ReadElements(readStreamTemp,
-                              &((static_cast<char *>(m_ElementData))[i * m_SubQuantity[fileImageDim] * elementSize]),
+                              &((static_cast<char *>(m_ElementData))[fileIndex * m_SubQuantity[fileImageDim] * elementSize]),
                               m_SubQuantity[fileImageDim]))
           {
             readStreamTemp->close();
@@ -1396,9 +1408,9 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
     }
     else if (m_ElementDataFileName.find('%') != std::string::npos)
     {
-      int elementSize;
-      MET_SizeOfType(m_ElementType, &elementSize);
-      elementSize *= m_ElementNumberOfChannels;
+      int typeSize;
+      MET_SizeOfType(m_ElementType, &typeSize);
+      const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
 
       int         nWrds;
       char **     wrds;
@@ -2642,16 +2654,23 @@ MetaImage::M_ReadElements(METAIO_STREAM::ifstream * _fstream, void * _data, std:
   // If compressed we inflate
   if (m_BinaryData && m_CompressedData)
   {
+    const std::streampos dataPos = _fstream->tellg();
+    _fstream->seekg(0, std::ios::end);
+    const auto bytesAvailable = static_cast<std::streamoff>(_fstream->tellg() - dataPos);
+    _fstream->seekg(dataPos);
+
     // if m_CompressedDataSize is not defined we assume the compressed data
     // runs from the current position to the end of the file
     bool compressedDataDeterminedFromFile = false;
     if (m_CompressedDataSize == 0)
     {
       compressedDataDeterminedFromFile = true;
-      const std::streampos dataPos = _fstream->tellg();
-      _fstream->seekg(0, std::ios::end);
-      m_CompressedDataSize = static_cast<std::streamoff>(_fstream->tellg() - dataPos);
-      _fstream->seekg(dataPos);
+      m_CompressedDataSize = bytesAvailable;
+    }
+    if (m_CompressedDataSize < 0 || m_CompressedDataSize > bytesAvailable)
+    {
+      std::cerr << "MetaImage: M_ReadElements: CompressedDataSize exceeds the available data" << '\n';
+      return false;
     }
 
     auto * compr = new unsigned char[static_cast<size_t>(m_CompressedDataSize)];
@@ -2932,15 +2951,22 @@ MetaImage::ReadROIStream(int *           _indexMin,
 
   if (_readElements)
   {
-    if (_buffer == nullptr)
+    try
     {
-      InitializeEssential(
-        m_NDims, m_DimSize, m_ElementSpacing, m_ElementType, m_ElementNumberOfChannels, nullptr, true);
+      if (!InitializeEssential(m_NDims,
+                               m_DimSize,
+                               m_ElementSpacing,
+                               m_ElementType,
+                               m_ElementNumberOfChannels,
+                               _buffer,
+                               _buffer == nullptr))
+      {
+        return false;
+      }
     }
-    else
+    catch (const std::bad_alloc &)
     {
-      InitializeEssential(
-        m_NDims, m_DimSize, m_ElementSpacing, m_ElementType, m_ElementNumberOfChannels, _buffer, false);
+      return false;
     }
 
     // Streaming related. We need to update some of the fields
@@ -2976,9 +3002,9 @@ MetaImage::ReadROIStream(int *           _indexMin,
       delete[] wrds;
       char   s[1024];
       auto * readStreamTemp = new METAIO_STREAM::ifstream;
-      int    elementSize;
-      MET_SizeOfType(m_ElementType, &elementSize);
-      elementSize *= m_ElementNumberOfChannels;
+      int    typeSize;
+      MET_SizeOfType(m_ElementType, &typeSize);
+      const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
 
       int minV = _indexMin[m_NDims - 1];
       int maxV = minV + (_indexMax[m_NDims - 1] - _indexMin[m_NDims - 1]);
@@ -3048,9 +3074,9 @@ MetaImage::ReadROIStream(int *           _indexMin,
     }
     else if (m_ElementDataFileName.find('%') != std::string::npos)
     {
-      int elementSize;
-      MET_SizeOfType(m_ElementType, &elementSize);
-      elementSize *= m_ElementNumberOfChannels;
+      int typeSize;
+      MET_SizeOfType(m_ElementType, &typeSize);
+      const std::streamoff elementSize = static_cast<std::streamoff>(typeSize) * m_ElementNumberOfChannels;
 
       int         nWrds;
       char **     wrds;
@@ -3272,7 +3298,7 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
   int elementSize;
   MET_SizeOfType(m_ElementType, &elementSize);
   std::streamoff readSize = _dataQuantity * m_ElementNumberOfChannels * elementSize;
-  int            elementNumberOfBytes = elementSize * m_ElementNumberOfChannels;
+  std::streamoff elementNumberOfBytes = static_cast<std::streamoff>(elementSize) * m_ElementNumberOfChannels;
 
   META_DEBUG_PRINT( "MetaImage: M_ReadElementsROI: ReadSize = " << readSize );
 
@@ -3572,9 +3598,13 @@ MetaImage::M_ReadElementData(METAIO_STREAM::ifstream * _fstream, void * _data, s
   {
     double tf = 0;
 
-    for (int i = 0; i < _dataQuantity; i++)
+    for (std::streamoff i = 0; i < _dataQuantity; i++)
     {
-      *_fstream >> tf;
+      if (!(*_fstream >> tf))
+      {
+        std::cerr << "MetaImage: M_ReadElementsData: data not read completely" << '\n';
+        return false;
+      }
       MET_DoubleToValue(tf, m_ElementType, _data, i);
       _fstream->get();
       ++gc;
@@ -3601,7 +3631,7 @@ MetaImage::M_ReadElementData(METAIO_STREAM::ifstream * _fstream, void * _data, s
     {
       int elementSize;
       MET_SizeOfType(m_ElementType, &elementSize);
-      std::streamoff elementNumberOfBytes = elementSize * m_ElementNumberOfChannels;
+      std::streamoff elementNumberOfBytes = static_cast<std::streamoff>(elementSize) * m_ElementNumberOfChannels;
 
       // the data is read with calls no bigger than MaxIOChunk
       std::streamoff bytesRemaining = _dataQuantity * elementNumberOfBytes;
