@@ -11,6 +11,8 @@
 ============================================================================*/
 #include "metaTransform.h"
 
+#include <vector>
+
 #ifdef _MSC_VER
 #  pragma warning(disable : 4702)
 #endif
@@ -312,16 +314,13 @@ MetaTransform::M_Write()
   /** Then copy all points */
   if (m_BinaryData)
   {
-    char *       data = new char[parametersDimension * sizeof(double)];
-    unsigned int j = 0;
     for (unsigned int i = 0; i < parametersDimension; i++)
     {
-      data[j] = static_cast<char>(parameters[i]);
-      j += sizeof(double);
+      double value = parameters[i];
+      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
+      m_WriteStream->write(reinterpret_cast<const char *>(&value), sizeof(value));
     }
-    m_WriteStream->write(data, parametersDimension * sizeof(double));
     m_WriteStream->write("\n", 1);
-    delete[] data;
   }
   else
   {
@@ -438,10 +437,10 @@ MetaTransform::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NParameters", &m_Fields);
-  if (mF->defined)
+  int nParameters = 0;
+  if (!MET_GetFieldCount("NParameters", &m_Fields, &nParameters))
   {
-    parametersDimension = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("GridSpacing", &m_Fields);
@@ -488,41 +487,30 @@ MetaTransform::M_Read()
     transformOrder = static_cast<unsigned int>(mF->value[0]);
   }
 
-  delete[] parameters;
-
-  parameters = new double[parametersDimension];
-
-  if (m_BinaryData)
+  // Collect the values first, so that memory use depends on the data and not on NParameters.
+  std::vector<double> values;
+  for (int k = 0; k < nParameters; k++)
   {
-    char * _data = new char[parametersDimension * sizeof(double)];
-    m_ReadStream->read(_data, parametersDimension * sizeof(double));
-
-    auto gc = static_cast<unsigned int>(m_ReadStream->gcount());
-    if (gc != parametersDimension * sizeof(double))
+    double value = 0;
+    bool   complete;
+    if (m_BinaryData)
     {
-      std::cout << "MetaTransform: m_Read: data not read completely" << '\n';
-      std::cout << "   ideal = " << parametersDimension * sizeof(double) << " : actual = " << gc << '\n';
-      delete[] _data;
-      return false;
+      complete = static_cast<bool>(m_ReadStream->read(reinterpret_cast<char *>(&value), sizeof(value)));
+      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
     }
-
-    unsigned long k = 0;
-
-    for (unsigned int j = 0; j < parametersDimension; j++)
+    else
     {
-      parameters[j] = _data[k];
-      k += sizeof(double);
-    }
-    delete[] _data;
-  }
-  else
-  {
-    for (unsigned int k = 0; k < parametersDimension; k++)
-    {
-      *m_ReadStream >> parameters[k];
+      complete = MET_ReadTextValue(*m_ReadStream, value);
       m_ReadStream->get();
     }
+    if (!complete)
+    {
+      std::cout << "MetaTransform: M_Read: data not read completely" << '\n';
+      return false;
+    }
+    values.push_back(value);
   }
+  this->Parameters(static_cast<unsigned int>(values.size()), values.data());
 
   /*
       char c = ' ';
