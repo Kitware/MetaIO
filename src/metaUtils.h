@@ -170,6 +170,18 @@ METAIO_EXPORT
 bool
 MET_StringToWordArray(const char * s, int * n, char *** val);
 
+/** Read nPoints * valuesPerPoint binary values stored as _type, converted to
+ *  float. Returns false if the type is not a scalar number, the counts are
+ *  negative, or the stream ends early. Memory use is bounded by the data
+ *  actually present, not by the requested count. */
+METAIO_EXPORT
+bool
+MET_ReadPointValues(std::istream &       _fp,
+                    MET_ValueEnumType    _type,
+                    std::streamoff       _nPoints,
+                    int                  _valuesPerPoint,
+                    std::vector<float> & _values);
+
 template <class T>
 void
 MET_StringToVector(const std::string & s, std::vector<T> & vec, const char separator = ',')

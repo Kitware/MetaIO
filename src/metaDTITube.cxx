@@ -256,6 +256,10 @@ MetaDTITube::M_SetupReadFields()
   m_Fields.push_back(mF);
 
   mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "ElementType", MET_STRING, false);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
   MET_InitReadField(mF, "PointDim", MET_STRING, true);
   m_Fields.push_back(mF);
 
@@ -293,6 +297,17 @@ MetaDTITube::M_SetupWriteFields()
   {
     mF = new MET_FieldRecordType;
     MET_InitWriteField(mF, "Root", MET_STRING, strlen("False"), "False");
+    m_Fields.push_back(mF);
+  }
+
+  // Only written when it is not the default, so that files with float points
+  // stay as they were.
+  if (m_ElementType != MET_FLOAT)
+  {
+    char s[255];
+    MET_TypeToString(m_ElementType, s);
+    mF = new MET_FieldRecordType;
+    MET_InitWriteField(mF, "ElementType", MET_STRING, strlen(s), s);
     m_Fields.push_back(mF);
   }
 
@@ -386,6 +401,12 @@ MetaDTITube::M_Read()
     m_NPoints = static_cast<int>(mF->value[0]);
   }
 
+  mF = MET_GetFieldRecord("ElementType", &m_Fields);
+  if (mF && mF->defined)
+  {
+    MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
+  }
+
   mF = MET_GetFieldRecord("PointDim", &m_Fields);
   if (mF->defined)
   {
@@ -431,53 +452,45 @@ MetaDTITube::M_Read()
 
   if (m_BinaryData)
   {
-    int elementSize;
-    MET_SizeOfType(m_ElementType, &elementSize);
-    int readSize = m_NPoints * pntDim * elementSize;
-
-    char * _data = new char[readSize];
-    m_ReadStream->read(_data, readSize);
-
-    int gc = static_cast<int>(m_ReadStream->gcount());
-    if (gc != readSize)
+    // Each point has its coordinates, 6 tensor values, and the extra fields.
+    int valuesPerPoint = m_NDims + 6;
+    for (const auto & position : m_Positions)
     {
-      std::cout << "MetaLine: m_Read: data not read completely" << '\n';
-      std::cout << "   ideal = " << readSize << " : actual = " << gc << '\n';
-      delete[] _data;
+      const std::string & field = position.first;
+      const bool          isTensor =
+        field.size() == 7 && field.compare(0, 6, "tensor") == 0 && field[6] >= '1' && field[6] <= '6';
+      if (field != "x" && field != "y" && field != "z" && !isTensor)
+      {
+        ++valuesPerPoint;
+      }
+    }
+    if (valuesPerPoint > pntDim)
+    {
+      std::cout << "MetaDTITube: M_Read: PointDim has too few entries" << '\n';
       return false;
     }
 
-    i = 0;
-    int          d;
-    unsigned int k;
+    std::vector<float> values;
+    if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values))
+    {
+      std::cout << "MetaDTITube: M_Read: data not read completely" << '\n';
+      return false;
+    }
+
+    size_t index = 0;
+    int    d;
     for (j = 0; j < m_NPoints; j++)
     {
       auto * pnt = new DTITubePnt(m_NDims);
 
       for (d = 0; d < m_NDims; d++)
       {
-        float        td;
-        char * const num = reinterpret_cast<char *>(&td);
-        for (k = 0; k < sizeof(float); k++)
-        {
-          num[k] = _data[i + k];
-        }
-        MET_SwapByteIfSystemMSB(&td, MET_FLOAT);
-        i += sizeof(float);
-        pnt->m_X[d] = td;
+        pnt->m_X[d] = values[index++];
       }
 
       for (d = 0; d < 6; d++)
       {
-        float        td;
-        char * const num = reinterpret_cast<char *>(&td);
-        for (k = 0; k < sizeof(float); k++)
-        {
-          num[k] = _data[i + k];
-        }
-        MET_SwapByteIfSystemMSB(&td, MET_FLOAT);
-        i += sizeof(float);
-        pnt->m_TensorMatrix[d] = td;
+        pnt->m_TensorMatrix[d] = values[index++];
       }
 
       std::vector<PositionType>::const_iterator itFields = m_Positions.begin();
@@ -490,22 +503,13 @@ MetaDTITube::M_Read()
             strcmp((*itFields).first.c_str(), "tensor4") != 0 && strcmp((*itFields).first.c_str(), "tensor5") != 0 &&
             strcmp((*itFields).first.c_str(), "tensor6") != 0)
         {
-          float        td;
-          char * const num = reinterpret_cast<char *>(&td);
-          for (k = 0; k < sizeof(float); k++)
-          {
-            num[k] = _data[i + k];
-          }
-          MET_SwapByteIfSystemMSB(&td, MET_FLOAT);
-          i += sizeof(float);
-          pnt->AddField((*itFields).first.c_str(), td);
+          pnt->AddField((*itFields).first.c_str(), values[index++]);
         }
         ++itFields;
       }
 
       m_PointList.push_back(pnt);
     }
-    delete[] _data;
   }
   else
   {

@@ -979,6 +979,63 @@ MET_StringToWordArray(const char * s, int * n, char *** val)
 }
 
 bool
+MET_ReadPointValues(std::istream &       _fp,
+                    MET_ValueEnumType    _type,
+                    std::streamoff       _nPoints,
+                    int                  _valuesPerPoint,
+                    std::vector<float> & _values)
+{
+  _values.clear();
+
+  int elementSize;
+  if (!MET_SizeOfType(_type, &elementSize) || elementSize <= 0)
+  {
+    std::cerr << "MET_ReadPointValues: unsupported element type" << '\n';
+    return false;
+  }
+  if (_nPoints < 0 || _valuesPerPoint < 0 ||
+      (_valuesPerPoint > 0 &&
+       _nPoints > std::numeric_limits<std::streamoff>::max() / _valuesPerPoint / elementSize))
+  {
+    std::cerr << "MET_ReadPointValues: number of points out of range" << '\n';
+    return false;
+  }
+
+  constexpr std::streamoff maxChunk = 1 << 18;
+  std::streamoff           remaining = _nPoints * _valuesPerPoint;
+  std::vector<char>        buffer(static_cast<size_t>(std::min(remaining, maxChunk) * elementSize));
+  while (remaining > 0)
+  {
+    const std::streamoff count = std::min(remaining, maxChunk);
+    _fp.read(buffer.data(), count * elementSize);
+    if (_fp.gcount() != count * elementSize)
+    {
+      std::cerr << "MET_ReadPointValues: data not read completely" << '\n';
+      return false;
+    }
+    for (std::streamoff i = 0; i < count; i++)
+    {
+      float value;
+      if (_type == MET_FLOAT)
+      {
+        memcpy(&value, &buffer[static_cast<size_t>(i) * sizeof(float)], sizeof(float));
+      }
+      else
+      {
+        double converted;
+        MET_ValueToDouble(_type, buffer.data(), i, &converted);
+        value = static_cast<float>(converted);
+      }
+      // The writers swap each value as a float before converting it to _type.
+      MET_SwapByteIfSystemMSB(&value, MET_FLOAT);
+      _values.push_back(value);
+    }
+    remaining -= count;
+  }
+  return true;
+}
+
+bool
 MET_GetFilePath(const std::string & _fName, std::string & _fPath)
 {
   auto const pos = _fName.find_last_of("/\\");
