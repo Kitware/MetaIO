@@ -1,6 +1,7 @@
 // Regression tests for UTF-8 field values, '%' in directory names, and
 // malformed headers.
 
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -19,6 +20,7 @@
 #  include <direct.h>
 #else
 #  include <sys/stat.h>
+#  include <unistd.h>
 #endif
 
 #include <metaBlob.h>
@@ -706,6 +708,29 @@ TestTransformParameters()
         "Write and read transform parameters");
 }
 
+void
+RemoveFiles()
+{
+  const std::string directory = "testMeta16_2%concentration";
+  for (const char * const name : { "single.mhd", "single.raw", "single.zraw", "sliced.mhd", "slice001.raw", "slice002.raw",
+                                   "slice001.zraw", "slice002.zraw" })
+  {
+    std::remove((directory + '/' + name).c_str());
+  }
+#if defined(_WIN32)
+  _rmdir(directory.c_str());
+#else
+  rmdir(directory.c_str());
+#endif
+  for (const char * const name :
+       { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw",
+         "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha",
+         "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
+  {
+    std::remove((std::string("testMeta16_") + name).c_str());
+  }
+}
+
 } // namespace
 
 int
@@ -724,5 +749,6 @@ main(int, char *[])
   TestImpossibleImageSizes();
   TestSliceRanges();
   TestTransformParameters();
+  RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
