@@ -725,7 +725,10 @@ MET_UncompressStream(METAIO_STREAM::ifstream *            stream,
     d_stream->next_out = outdata;
 
     int inflate_error = inflate(d_stream, Z_NO_FLUSH);
-    if (inflate_error < 0)
+    const std::streamoff produced = buffersize - d_stream->avail_out;
+    const bool           endsEarly =
+      inflate_error == Z_STREAM_END && seekpos + produced < uncompressedSeekPosition + uncompressedDataSize;
+    if (inflate_error < 0 || endsEarly)
     {
       delete[] outdata;
       delete[] inputBuffer;

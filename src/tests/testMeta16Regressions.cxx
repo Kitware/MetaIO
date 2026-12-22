@@ -693,6 +693,30 @@ TestSliceRanges()
 }
 
 void
+TestShortCompressedData()
+{
+  // The compressed data is complete, but holds fewer pixels than DimSize asks for.
+  std::streamoff        compressedSize = 0;
+  const unsigned char   pixels[100] = {};
+  const unsigned char * compressed = MET_PerformCompression(pixels, sizeof(pixels), &compressedSize, 2);
+  const char * const    fileName = "testMeta16_shortcompressed.mha";
+  {
+    std::ofstream out(fileName, std::ios::binary);
+    out << "ObjectType = Image\nNDims = 2\nBinaryData = True\nCompressedData = True\nCompressedDataSize = " << compressedSize
+        << "\nDimSize = 64 64\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n";
+    out.write(reinterpret_cast<const char *>(compressed), compressedSize);
+  }
+  delete[] compressed;
+
+  MetaImage image;
+  Check(!image.Read(fileName), "Reject short compressed data");
+  MetaImage roi;
+  int       indexMin[2] = { 0, 0 };
+  int       indexMax[2] = { 63, 63 };
+  Check(!roi.ReadROI(indexMin, indexMax, fileName), "Reject short compressed data in ROI");
+}
+
+void
 TestTransformParameters()
 {
   const double  first[3] = { 1, 2, 3 };
@@ -724,7 +748,7 @@ RemoveFiles()
 #endif
   for (const char * const name :
        { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw",
-         "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha",
+         "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha", "shortcompressed.mha",
          "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
   {
     std::remove((std::string("testMeta16_") + name).c_str());
@@ -748,6 +772,7 @@ main(int, char *[])
   TestMeshAndContourCounts();
   TestImpossibleImageSizes();
   TestSliceRanges();
+  TestShortCompressedData();
   TestTransformParameters();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
