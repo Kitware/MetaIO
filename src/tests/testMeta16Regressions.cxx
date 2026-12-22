@@ -4,7 +4,16 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <string>
+
+#if defined(__SANITIZE_ADDRESS__)
+#  define METAIO_TEST_ASAN
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define METAIO_TEST_ASAN
+#  endif
+#endif
 
 #if defined(_WIN32)
 #  include <direct.h>
@@ -184,6 +193,11 @@ TestMalformedHeaders()
     { "DimSize shorter than a redefined NDims",
       "ObjectType = Image\nNDims = 1\nDimSize = 4\nNDims = 3\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n" + pixels },
     { "Zero ElementNumberOfChannels", prefix + "ElementNumberOfChannels = 0\nElementDataFile = LOCAL\n" + pixels },
+    { "Image size overflow",
+      "ObjectType = Image\nNDims = 3\nDimSize = 2147483647 2147483647 2147483647\nElementType = MET_UCHAR\n"
+      "ElementDataFile = LOCAL\n" },
+    { "CompressedDataSize larger than the file",
+      prefix + "CompressedData = True\nCompressedDataSize = 1000000000000000\nElementDataFile = LOCAL\n" },
     { "Negative CompressedDataSize",
       prefix + "CompressedData = True\nCompressedDataSize = -425\nElementDataFile = LOCAL\n" },
   };
@@ -567,6 +581,39 @@ TestMeshAndContourCounts()
         "Reject overflowing contour NInterpolatedPoints");
 }
 
+bool
+ConstructorThrows(const int * dimSize, const double * spacing)
+{
+  try
+  {
+    MetaImage image(3, dimSize, spacing, MET_UCHAR);
+  }
+  catch (const std::bad_alloc &)
+  {
+    return true;
+  }
+  return false;
+}
+
+void
+TestImpossibleImageSizes()
+{
+  // The constructors report an impossible size by throwing.
+  const double spacing[3] = { 1, 1, 1 };
+  const int    negative[3] = { 4, -3, 2 };
+  Check(ConstructorThrows(negative, spacing), "Constructor rejects negative size");
+#if !defined(METAIO_TEST_ASAN) // which aborts on such a large allocation
+  const int huge[3] = { 100000, 100000, 100000 };
+  Check(ConstructorThrows(huge, spacing), "Constructor reports failed allocation");
+  MetaImage hugeImage;
+  Check(!ReadText(hugeImage,
+                  "ObjectType = Image\nNDims = 3\nDimSize = 99999 99999 99999\nElementType = MET_UCHAR\n"
+                  "ElementDataFile = LOCAL\n") &&
+          hugeImage.Quantity() == 0,
+        "Reject image that does not fit in memory");
+#endif
+}
+
 void
 TestTransformParameters()
 {
@@ -598,6 +645,7 @@ main(int, char *[])
   TestFixedSizeMembers();
   TestPointElementTypes();
   TestMeshAndContourCounts();
+  TestImpossibleImageSizes();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
