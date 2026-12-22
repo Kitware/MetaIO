@@ -16,6 +16,9 @@
 
 #include "metaContour.h"
 
+#include <algorithm>
+#include <limits>
+
 
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
@@ -394,6 +397,11 @@ MetaContour::M_Read()
 
   if (m_BinaryData)
   {
+    if (m_NControlPoints < 0 || m_NControlPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
+    {
+      std::cout << "MetaContour: M_Read: NControlPoints is out of range" << '\n';
+      return false;
+    }
     int readSize = m_NControlPoints * pntDim * 4;
 
     char * _data = new char[readSize];
@@ -598,6 +606,12 @@ MetaContour::M_Read()
 
     if (m_BinaryData)
     {
+      if (m_NInterpolatedPoints < 0 ||
+          m_NInterpolatedPoints > std::numeric_limits<int>::max() / std::max(pntDim, 1) / 4)
+      {
+        std::cout << "MetaContour: M_Read: NInterpolatedPoints is out of range" << '\n';
+        return false;
+      }
       int readSize = m_NInterpolatedPoints * pntDim * 4;
 
       char * _data = new char[readSize];
