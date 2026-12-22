@@ -1,10 +1,12 @@
 // Regression tests for UTF-8 field values, '%' in directory names, and
 // malformed headers.
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <string>
 
@@ -23,6 +25,7 @@
 #  include <unistd.h>
 #endif
 
+#include <metaArray.h>
 #include <metaBlob.h>
 #include <metaContour.h>
 #include <metaDTITube.h>
@@ -459,8 +462,8 @@ TestPointDimColumns()
 
   // Text that is not a number sets failbit but not eofbit; this must not hang.
   MetaBlob garbage;
-  ReadText(garbage, "ObjectType = Blob\nNDims = 3\nElementType = MET_FLOAT\nPointDim = x y z\nNPoints = 1\nPoints = \n?? ?? ??\n");
-  Check(garbage.GetPoints().size() == 1, "Unparsable point text does not hang");
+  Check(!ReadText(garbage, "ObjectType = Blob\nNDims = 3\nElementType = MET_FLOAT\nPointDim = x y z\nNPoints = 1\nPoints = \n?? ?? ??\n"),
+        "Reject unparsable point text");
 }
 
 void
@@ -732,6 +735,166 @@ TestTransformParameters()
         "Write and read transform parameters");
 }
 
+template <typename TObject>
+void
+CheckTruncated(const std::string & type, const std::string & header, int count, const std::string & after = "\n")
+{
+  std::string values;
+  for (int i = 1; i < count; ++i)
+  {
+    values += "1 ";
+  }
+  TObject complete;
+  Check(ReadText(complete, "ObjectType = " + type + '\n' + header + values + "1 " + after), "Read complete " + type);
+  TObject truncated;
+  Check(!ReadText(truncated, "ObjectType = " + type + '\n' + header + values + after), "Reject truncated " + type);
+}
+
+void
+TestTruncatedText()
+{
+  // The complete text is read, and it is rejected without its last value.
+  const std::string dims3 = "NDims = 3\nBinaryData = False\n";
+  const std::string typed = dims3 + "ElementType = MET_FLOAT\n";
+  CheckTruncated<MetaBlob>("Blob", typed + "PointDim = x y z red green blue alpha\nNPoints = 2\nPoints = \n", 14);
+  CheckTruncated<MetaLandmark>("Landmark", typed + "PointDim = x y z red green blue alpha\nNPoints = 2\nPoints = \n", 14);
+  CheckTruncated<MetaSurface>("Surface", typed + "PointDim = x y z v1 v2 v3 r g b a\nNPoints = 2\nPoints = \n", 20);
+  CheckTruncated<MetaLine>("Line", typed + "PointDim = x y z\nNPoints = 2\nPoints = \n", 26);
+  CheckTruncated<MetaTube>("Tube", dims3 + "PointDim = x y z r\nNPoints = 2\nPoints = \n", 8);
+  CheckTruncated<MetaTubeGraph>("TubeGraph", dims3 + "PointDim = Node r p\nNPoints = 2\nPoints = \n", 6);
+  CheckTruncated<MetaDTITube>(
+    "Tube", dims3 + "PointDim = x y z tensor1 tensor2 tensor3 tensor4 tensor5 tensor6\nNPoints = 2\nPoints = \n", 18);
+  const std::string control = dims3 + "Closed = 0\nControlPointDim = id x y z xp yp zp v1 v2 v3 r g b a\nNControlPoints = 1\nControlPoints = \n";
+  CheckTruncated<MetaContour>("Contour", control, 14);
+  const std::string explicitPoints = control + "1 2 3 4 5 6 7 8 9 10 11 12 13 14 \nInterpolation = MET_EXPLICIT\n";
+  CheckTruncated<MetaContour>(
+    "Contour", explicitPoints + "InterpolatedPointDim = id x y z r g b a\nNInterpolatedPoints = 1\nInterpolatedPoints = \n", 8);
+  MetaContour contour;
+  Check(ReadText(contour, "ObjectType = Contour\n" + explicitPoints), "Read Contour without interpolated points");
+  Check(!ReadText(contour, "ObjectType = Contour\n" + explicitPoints + "InterpolatedPointDim = id x y z r g b a\n"),
+        "Reject Contour with a truncated second header");
+
+  const std::string mesh = dims3 + "PointType = MET_FLOAT\nPointDataType = MET_FLOAT\nCellDataType = MET_FLOAT\nNCellTypes = 1\n"
+                                   "PointDim = ID x y z\nNPoints = 1\nPoints = \n";
+  CheckTruncated<MetaMesh>("Mesh", mesh, 4, "\nCellType = VTX\nNCells = 1\nCells = \n0 0 \n");
+  const std::string cells = mesh + "0 1 2 3 \nCellType = VTX\nNCells = 1\nCells = \n";
+  CheckTruncated<MetaMesh>("Mesh", cells, 2);
+  CheckTruncated<MetaMesh>("Mesh", cells + "0 0 \nNCellLinks = 1\nCellLinks = \n0 2 ", 2);
+  MetaMesh badLinks;
+  Check(!ReadText(badLinks, "ObjectType = Mesh\n" + cells + "0 0 \nNCellLinks = 1\nCellLinks = \n0 -1 \n"),
+        "Reject negative cell link count");
+
+  for (const char * const count : { "-1", "3000000000", "1e300", "nan" })
+  {
+    MetaLine line;
+    Check(!ReadText(line, "ObjectType = Line\n" + typed + "PointDim = x\nNPoints = " + count + "\nPoints = \n"),
+          std::string("Reject NPoints = ") + count);
+  }
+  // Rows without columns would be added without reading any data.
+  for (const char * const binary : { "False", "True" })
+  {
+    MetaTube tube;
+    Check(!ReadText(tube, std::string("ObjectType = Tube\nNDims = 3\nBinaryData = ") + binary +
+                            "\nPointDim =  \nNPoints = 2000000000\nPoints = \n"),
+          std::string("Reject points without columns, BinaryData = ") + binary);
+  }
+
+  {
+    std::ofstream out("testMeta16_array.mva", std::ios::binary);
+    out << "ObjectType = Array\nNDims = 1\nLength = 3\nBinaryData = False\nElementType = MET_FLOAT\nElementDataFile = LOCAL\n1 2\n";
+  }
+  MetaArray array;
+  Check(!array.Read("testMeta16_array.mva"), "Reject truncated ASCII array");
+}
+
+template <typename TObject, typename TPoint>
+bool
+RoundTrip2D()
+{
+  const char * const fileName = "testMeta16_points.meta";
+  TObject            written(2);
+  for (int p = 0; p < 2; ++p)
+  {
+    auto * point = new TPoint(2);
+    point->m_X[0] = static_cast<float>(10 * p + 1);
+    point->m_X[1] = static_cast<float>(10 * p + 2);
+    written.GetPoints().push_back(point);
+  }
+  TObject read;
+  return written.Write(fileName) && read.Read(fileName) && read.GetPoints().size() == 2 &&
+         read.GetPoints().front()->m_X[1] == 2 && read.GetPoints().back()->m_X[0] == 11 && read.GetPoints().back()->m_X[1] == 12;
+}
+
+void
+TestTextPointValues()
+{
+  // The default PointDim names z, which the writers leave out in 2D.
+  Check(RoundTrip2D<MetaBlob, BlobPnt>(), "Read 2D ASCII Blob");
+  Check(RoundTrip2D<MetaLandmark, LandmarkPnt>(), "Read 2D ASCII Landmark");
+  Check(RoundTrip2D<MetaSurface, SurfacePnt>(), "Read 2D ASCII Surface");
+  Check(RoundTrip2D<MetaLine, LinePnt>(), "Read 2D ASCII Line");
+  Check(RoundTrip2D<MetaTube, TubePnt>(), "Read 2D ASCII Tube");
+  Check(RoundTrip2D<MetaDTITube, DTITubePnt>(), "Read 2D ASCII DTITube");
+
+  MetaDTITube tube;
+  Check(tube.Read("testMeta16_points.meta") && tube.GetPoints().back()->m_TensorMatrix[0] == 1 &&
+          tube.GetPoints().back()->m_TensorMatrix[1] == 0,
+        "Read 2D ASCII DTITube tensor");
+
+  MetaTubeGraph graph(2);
+  for (int p = 0; p < 2; ++p)
+  {
+    auto * point = new TubeGraphPnt(2);
+    point->m_GraphNode = p + 1;
+    point->m_T[3] = 5;
+    graph.GetPoints().push_back(point);
+  }
+  MetaTubeGraph graphRead;
+  Check(graph.Write("testMeta16_graph.meta") && graphRead.Read("testMeta16_graph.meta") && graphRead.GetPoints().size() == 2 &&
+          graphRead.GetPoints().back()->m_GraphNode == 2 && graphRead.GetPoints().back()->m_T[3] == 5,
+        "Read 2D ASCII TubeGraph");
+
+  MetaContour contour(2);
+  contour.Interpolation(MET_EXPLICIT_INTERPOLATION);
+  for (int p = 0; p < 2; ++p)
+  {
+    auto * controlPoint = new ContourControlPnt(2);
+    controlPoint->m_Id = static_cast<unsigned int>(p);
+    controlPoint->m_X[1] = 7;
+    contour.GetControlPoints().push_back(controlPoint);
+    auto * interpolatedPoint = new ContourInterpolatedPnt(2);
+    interpolatedPoint->m_Id = static_cast<unsigned int>(p);
+    interpolatedPoint->m_X[1] = 8;
+    contour.GetInterpolatedPoints().push_back(interpolatedPoint);
+  }
+  MetaContour contourRead;
+  Check(contour.Write("testMeta16_points.meta") && contourRead.Read("testMeta16_points.meta") &&
+          contourRead.GetControlPoints().size() == 2 && contourRead.GetControlPoints().back()->m_X[1] == 7 &&
+          contourRead.GetInterpolatedPoints().size() == 2 && contourRead.GetInterpolatedPoints().back()->m_X[1] == 8,
+        "Read 2D ASCII Contour");
+
+  // The writers print these values, but operator>> cannot read them.
+  MetaTube special(3);
+  auto *   point = new TubePnt(3);
+  point->m_Curvature = std::numeric_limits<float>::quiet_NaN();
+  point->m_Levelness = -std::numeric_limits<float>::infinity();
+  point->m_Alpha3 = 1e-40F;
+  special.GetPoints().push_back(point);
+  MetaTube specialRead;
+  Check(special.Write("testMeta16_points.meta") && specialRead.Read("testMeta16_points.meta") &&
+          specialRead.GetPoints().size() == 1 && std::isnan(specialRead.GetPoints().front()->m_Curvature) &&
+          specialRead.GetPoints().front()->m_Levelness == -std::numeric_limits<float>::infinity() &&
+          specialRead.GetPoints().front()->m_Alpha3 > 0,
+        "Read NaN, infinity and tiny values");
+
+  MetaBlob commas;
+  Check(ReadText(commas, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 2\nPoints = \n"
+                         "1,-2,1e-50,0,0,1\n3,4,0,0,0,.5") &&
+          commas.GetPoints().size() == 2 && commas.GetPoints().front()->m_X[1] == -2 &&
+          commas.GetPoints().back()->m_Color[3] == 0.5F,
+        "Read comma-separated values without a final newline");
+}
+
 void
 RemoveFiles()
 {
@@ -749,7 +912,7 @@ RemoveFiles()
   for (const char * const name :
        { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw",
          "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha", "shortcompressed.mha",
-         "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
+         "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm", "array.mva" })
   {
     std::remove((std::string("testMeta16_") + name).c_str());
   }
@@ -774,6 +937,8 @@ main(int, char *[])
   TestSliceRanges();
   TestShortCompressedData();
   TestTransformParameters();
+  TestTruncatedText();
+  TestTextPointValues();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

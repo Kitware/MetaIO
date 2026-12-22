@@ -68,6 +68,18 @@ MeshCell::~MeshCell()
   delete[] m_PointsId;
 }
 
+// Read an ASCII integer and the separator after it.
+static bool
+ReadTextInt(std::istream & stream, int & value)
+{
+  if (!(stream >> value))
+  {
+    return false;
+  }
+  stream.get();
+  return true;
+}
+
 
 //
 // MetaMesh Constructors
@@ -381,17 +393,15 @@ MetaMesh::M_Read()
 
   MET_FieldRecordType * mF;
 
-  unsigned int numberOfCellTypes = 0;
-  mF = MET_GetFieldRecord("NCellTypes", &m_Fields);
-  if (mF->defined)
+  int numberOfCellTypes = 0;
+  if (!MET_GetFieldCount("NCellTypes", &m_Fields, &numberOfCellTypes))
   {
-    numberOfCellTypes = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("PointType", &m_Fields);
@@ -533,16 +543,15 @@ MetaMesh::M_Read()
   {
     for (int j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new MeshPoint(m_NDims);
-
       float v[11]; // point id and up to 10 coordinates
-      for (int k = 0; k < m_NDims + 1; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, m_NDims + 1, v))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaMesh: M_Read: Points not read completely" << '\n';
+        return false;
       }
 
-      int d;
+      auto * pnt = new MeshPoint(m_NDims);
+      int    d;
       pnt->m_Id = static_cast<int>(v[0]);
       for (d = 0; d < m_NDims; d++)
       {
@@ -559,7 +568,7 @@ MetaMesh::M_Read()
   }
 
   // Now reading the cells
-  for (unsigned int nCellType = 0; nCellType < numberOfCellTypes; nCellType++)
+  for (int nCellType = 0; nCellType < numberOfCellTypes; nCellType++)
   {
     MetaObject::ClearFields();
     mF = new MET_FieldRecordType;
@@ -581,10 +590,9 @@ MetaMesh::M_Read()
       return false;
     }
 
-    mF = MET_GetFieldRecord("NCells", &m_Fields);
-    if (mF->defined)
+    if (!MET_GetFieldCount("NCells", &m_Fields, &m_NCells))
     {
-      m_NCells = static_cast<int>(mF->value[0]);
+      return false;
     }
 
     MET_CellGeometry celltype = MET_VERTEX_CELL;
@@ -662,18 +670,18 @@ MetaMesh::M_Read()
       for (int j = 0; j < m_NCells; j++)
       {
         int    n = MET_CellSize[celltype];
-        auto * cell = new MeshCell(MET_CellSize[celltype]);
+        auto * cell = new MeshCell(n);
 
-        int v;
-        *m_ReadStream >> v;
-        m_ReadStream->get();
-        cell->m_Id = v;
-
-        for (int k = 0; k < n; k++)
+        bool complete = ReadTextInt(*m_ReadStream, cell->m_Id);
+        for (int k = 0; k < n && complete; k++)
         {
-          *m_ReadStream >> v;
-          m_ReadStream->get();
-          cell->m_PointsId[k] = v;
+          complete = ReadTextInt(*m_ReadStream, cell->m_PointsId[k]);
+        }
+        if (!complete)
+        {
+          std::cout << "MetaMesh: M_Read: Cells not read completely" << '\n';
+          delete cell;
+          return false;
         }
         m_CellListArray[celltype]->push_back(cell);
       }
@@ -711,30 +719,21 @@ MetaMesh::M_Read()
     return false;
   }
 
-  mF = MET_GetFieldRecord("NCellLinks", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NCellLinks", &m_Fields, &m_NCellLinks))
   {
-    m_NCellLinks = static_cast<int>(mF->value[0]);
-  }
-
-  unsigned int totalCellLink = 0;
-  mF = MET_GetFieldRecord("CellLinksSize", &m_Fields);
-  if (m_BinaryData)
-  {
-    if (mF->defined)
-    {
-      totalCellLink = static_cast<unsigned int>(mF->value[0]);
-    }
+    return false;
   }
 
   if (m_BinaryData)
   {
-    if (totalCellLink > std::numeric_limits<int>::max() / sizeof(int))
+    int totalCellLink = 0;
+    if (!MET_GetFieldCount("CellLinksSize", &m_Fields, &totalCellLink) ||
+        totalCellLink > std::numeric_limits<int>::max() / static_cast<int>(sizeof(int)))
     {
       std::cout << "MetaMesh: M_Read: CellLinksSize is out of range" << '\n';
       return false;
     }
-    int readSize = totalCellLink * sizeof(int);
+    int readSize = totalCellLink * static_cast<int>(sizeof(int));
 
     char * _data = new char[readSize];
     m_ReadStream->read(_data, readSize);
@@ -810,22 +809,22 @@ MetaMesh::M_Read()
   {
     for (int j = 0; j < m_NCellLinks; j++)
     {
-      int    v;
       auto * link = new MeshCellLink();
 
-      *m_ReadStream >> v;
-      m_ReadStream->get();
-      link->m_Id = v;
-
-      *m_ReadStream >> v;
-      m_ReadStream->get();
-      int count = v;
-
-      for (int i = 0; i < count; i++)
+      int  count = 0;
+      bool complete =
+        ReadTextInt(*m_ReadStream, link->m_Id) && ReadTextInt(*m_ReadStream, count) && count >= 0;
+      for (int i = 0; i < count && complete; i++)
       {
-        *m_ReadStream >> v;
-        m_ReadStream->get();
+        int v;
+        complete = ReadTextInt(*m_ReadStream, v);
         link->m_Links.push_back(v);
+      }
+      if (!complete)
+      {
+        std::cout << "MetaMesh: M_Read: Cell links not read completely" << '\n';
+        delete link;
+        return false;
       }
       m_CellLinks.push_back(link);
     }
@@ -869,23 +868,21 @@ MetaMesh::M_Read()
     return false;
   }
 
-  mF = MET_GetFieldRecord("NPointData", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPointData", &m_Fields, &m_NPointData))
   {
-    m_NPointData = static_cast<int>(mF->value[0]);
+    return false;
   }
 
-  unsigned int pointDataSize = 0;
-  mF = MET_GetFieldRecord("PointDataSize", &m_Fields);
-  if (mF->defined)
+  int pointDataSize = 0;
+  if (!MET_GetFieldCount("PointDataSize", &m_Fields, &pointDataSize))
   {
-    pointDataSize = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
   char * _data = new char[pointDataSize];
   m_ReadStream->read(_data, pointDataSize);
 
-  auto gc = static_cast<unsigned int>(m_ReadStream->gcount());
+  auto gc = static_cast<int>(m_ReadStream->gcount());
   if (gc != pointDataSize)
   {
     std::cout << "MetaMesh: m_Read: PointData not read completely" << '\n';
@@ -895,7 +892,7 @@ MetaMesh::M_Read()
   }
   int pointDataElementSize;
   MET_SizeOfType(m_PointDataType, &pointDataElementSize);
-  if (m_NPointData > 0 && static_cast<unsigned int>(m_NPointData) > pointDataSize / (sizeof(int) + pointDataElementSize))
+  if (m_NPointData > 0 && m_NPointData > pointDataSize / (static_cast<int>(sizeof(int)) + pointDataElementSize))
   {
     std::cout << "MetaMesh: M_Read: PointDataSize is too small" << '\n';
     delete[] _data;
@@ -1042,23 +1039,21 @@ MetaMesh::M_Read()
   }
 
 
-  mF = MET_GetFieldRecord("NCellData", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NCellData", &m_Fields, &m_NCellData))
   {
-    m_NCellData = static_cast<int>(mF->value[0]);
+    return false;
   }
 
-  unsigned int cellDataSize = 0;
-  mF = MET_GetFieldRecord("CellDataSize", &m_Fields);
-  if (mF->defined)
+  int cellDataSize = 0;
+  if (!MET_GetFieldCount("CellDataSize", &m_Fields, &cellDataSize))
   {
-    cellDataSize = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
   char * _celldata = new char[cellDataSize];
   m_ReadStream->read(_celldata, cellDataSize);
 
-  auto gcCell = static_cast<unsigned int>(m_ReadStream->gcount());
+  auto gcCell = static_cast<int>(m_ReadStream->gcount());
   if (gcCell != cellDataSize)
   {
     std::cout << "MetaMesh: m_Read: data not read completely" << '\n';
@@ -1070,7 +1065,7 @@ MetaMesh::M_Read()
 
   int cellDataElementSize;
   MET_SizeOfType(m_CellDataType, &cellDataElementSize);
-  if (m_NCellData > 0 && static_cast<unsigned int>(m_NCellData) > cellDataSize / (sizeof(int) + cellDataElementSize))
+  if (m_NCellData > 0 && m_NCellData > cellDataSize / (static_cast<int>(sizeof(int)) + cellDataElementSize))
   {
     std::cout << "MetaMesh: M_Read: CellDataSize is too small" << '\n';
     delete[] _celldata;

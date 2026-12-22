@@ -395,10 +395,9 @@ MetaDTITube::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -441,6 +440,19 @@ MetaDTITube::M_Read()
   {
     std::cout << "MetaDTITube: M_Read: ASCII points need at least 2 dimensions" << '\n';
     return false;
+  }
+
+  // PointDim always names z, but the writer has no such column in 2D.
+  const int positionOfZ2D = m_NDims == 2 ? this->GetPosition("z") : -1;
+  if (!m_BinaryData && m_NPoints > 0 && positionOfZ2D >= 0 &&
+      MET_GetTextColumns(*m_ReadStream, pntDim, pntDim - 1) < pntDim)
+  {
+    m_Positions.erase(m_Positions.begin() + positionOfZ2D);
+    for (size_t p = static_cast<size_t>(positionOfZ2D); p < m_Positions.size(); p++)
+    {
+      m_Positions[p].second--;
+    }
+    --pntDim;
   }
 
   std::vector<float> v(static_cast<size_t>(pntDim));
@@ -520,12 +532,11 @@ MetaDTITube::M_Read()
         m_Event->SetCurrentIteration(static_cast<unsigned int>(j + 1));
       }
 
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaDTITube: M_Read: data not read completely" << '\n';
+        return false;
       }
-
 
       const int positionOfX = this->GetPosition("x");
       const int positionOfY = this->GetPosition("y");

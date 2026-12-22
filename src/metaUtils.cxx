@@ -102,6 +102,24 @@ MET_GetFieldRecordNumber(const char * _fieldName, std::vector<MET_FieldRecordTyp
   return -1;
 }
 
+bool
+MET_GetFieldCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int * _count)
+{
+  const MET_FieldRecordType * field = MET_GetFieldRecord(_fieldName, _fields);
+  if (field == nullptr || !field->defined)
+  {
+    return true;
+  }
+  const double value = field->value[0];
+  if (!(value >= 0 && value <= std::numeric_limits<int>::max()))
+  {
+    std::cerr << _fieldName << " is out of range" << '\n';
+    return false;
+  }
+  *_count = static_cast<int>(value);
+  return true;
+}
+
 
 //
 // Sizeof METTYPE
@@ -998,9 +1016,12 @@ MET_ReadPointValues(std::istream &       _fp,
     std::cerr << "MET_ReadPointValues: unsupported element type" << '\n';
     return false;
   }
-  if (_nPoints < 0 || _valuesPerPoint < 0 ||
-      (_valuesPerPoint > 0 &&
-       _nPoints > std::numeric_limits<std::streamoff>::max() / _valuesPerPoint / elementSize))
+  if (_nPoints == 0)
+  {
+    return true;
+  }
+  if (_nPoints < 0 || _valuesPerPoint <= 0 ||
+      _nPoints > std::numeric_limits<std::streamoff>::max() / _valuesPerPoint / elementSize)
   {
     std::cerr << "MET_ReadPointValues: number of points out of range" << '\n';
     return false;
@@ -1038,6 +1059,102 @@ MET_ReadPointValues(std::istream &       _fp,
     remaining -= count;
   }
   return true;
+}
+
+bool
+MET_ReadTextValue(std::istream & _fp, double & _value)
+{
+  _fp >> std::ws;
+  int  c = _fp.peek();
+  bool negative = false;
+  if (c == '+' || c == '-')
+  {
+    negative = c == '-';
+    _fp.get();
+    c = _fp.peek();
+  }
+
+  if (c != EOF && isalpha(c))
+  {
+    // operator>> does not read these.
+    std::string word;
+    while (c != EOF && (isalnum(c) || c == '(' || c == ')') && word.size() < 32)
+    {
+      word += static_cast<char>(tolower(_fp.get()));
+      c = _fp.peek();
+    }
+    if (word.compare(0, 3, "nan") == 0)
+    {
+      _value = std::numeric_limits<double>::quiet_NaN();
+    }
+    else if (word == "inf" || word == "infinity")
+    {
+      _value = std::numeric_limits<double>::infinity();
+    }
+    else
+    {
+      _fp.setstate(std::ios::failbit);
+      return false;
+    }
+  }
+  else if (!(_fp >> _value))
+  {
+    // libc++ also fails for values that are too small to be normalized.
+    if (_value == 0 || fabs(_value) >= std::numeric_limits<double>::min())
+    {
+      return false;
+    }
+    _fp.clear(_fp.rdstate() & ~std::ios::failbit);
+  }
+
+  if (negative)
+  {
+    _value = -_value;
+  }
+  return true;
+}
+
+bool
+MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values)
+{
+  for (int i = 0; i < _nValues; i++)
+  {
+    double value = 0;
+    if (!MET_ReadTextValue(_fp, value))
+    {
+      std::cerr << "MET_ReadTextValues: data not read completely" << '\n';
+      return false;
+    }
+    _values[i] = static_cast<float>(value);
+    _fp.get();
+  }
+  return _nValues > 0;
+}
+
+int
+MET_GetTextColumns(std::istream & _fp, int _named, int _written)
+{
+  if (_named <= _written)
+  {
+    return _named;
+  }
+  const std::streampos start = _fp.tellg();
+  int                  columns = 0;
+  bool                 inColumn = false;
+  int                  c = _fp.get();
+  while (c != EOF && columns <= _written && (c != '\n' || columns == 0))
+  {
+    const bool isBlank = isspace(c) != 0;
+    if (!isBlank && !inColumn)
+    {
+      ++columns;
+    }
+    inColumn = !isBlank;
+    c = _fp.get();
+  }
+  _fp.clear();
+  _fp.seekg(start);
+  return c == '\n' && columns == _written ? _written : _named;
 }
 
 bool

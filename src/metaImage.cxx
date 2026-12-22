@@ -3613,7 +3613,7 @@ MetaImage::M_ReadElementData(METAIO_STREAM::ifstream * _fstream, void * _data, s
 
     for (std::streamoff i = 0; i < _dataQuantity; i++)
     {
-      if (!(*_fstream >> tf))
+      if (!MET_ReadTextValue(*_fstream, tf))
       {
         std::cerr << "MetaImage: M_ReadElementsData: data not read completely" << '\n';
         return false;

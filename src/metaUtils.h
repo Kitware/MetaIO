@@ -91,6 +91,12 @@ METAIO_EXPORT
 int
 MET_GetFieldRecordNumber(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields);
 
+/** Get a count from a header field, leaving it unchanged if the field is not
+ *  defined. Returns false if the value is negative or does not fit in int. */
+METAIO_EXPORT
+bool
+MET_GetFieldCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int * _count);
+
 METAIO_EXPORT
 bool
 MET_SizeOfType(MET_ValueEnumType _vType, int * s);
@@ -181,6 +187,25 @@ MET_ReadPointValues(std::istream &       _fp,
                     std::streamoff       _nPoints,
                     int                  _valuesPerPoint,
                     std::vector<float> & _values);
+
+/** Read an ASCII number, which may be nan or inf as the writers print them.
+ *  Returns false if there is none. */
+METAIO_EXPORT
+bool
+MET_ReadTextValue(std::istream & _fp, double & _value);
+
+/** Read ASCII numbers that are each followed by one separator character.
+ *  Returns false if there are fewer than nValues, or if nValues is not positive. */
+METAIO_EXPORT
+bool
+MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values);
+
+/** Number of columns in the ASCII rows that follow. The writers can write fewer
+ *  than PointDim names, for example in 2D. Returns written if the first row has
+ *  exactly that many columns, and named otherwise. */
+METAIO_EXPORT
+int
+MET_GetTextColumns(std::istream & _fp, int _named, int _written);
 
 template <class T>
 void

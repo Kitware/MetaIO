@@ -298,10 +298,9 @@ MetaTubeGraph::M_Read()
     m_Root = static_cast<int>(mF->value[0]);
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -357,6 +356,11 @@ MetaTubeGraph::M_Read()
     delete[] pntVal[i];
   }
   delete[] pntVal;
+
+  if (!m_BinaryData && m_NPoints > 0)
+  {
+    pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims * m_NDims + 3);
+  }
 
   if (posTx + m_NDims * m_NDims > pntDim)
   {
@@ -418,13 +422,12 @@ MetaTubeGraph::M_Read()
         m_Event->SetCurrentIteration(j + 1);
       }
 
-      auto * pnt = new TubeGraphPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
+        return false;
       }
+      auto * pnt = new TubeGraphPnt(m_NDims);
 
       if (posGraphNode != -1)
       {

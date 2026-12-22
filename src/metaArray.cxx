@@ -651,7 +651,11 @@ MetaArray::ReadStream(METAIO_STREAM::ifstream * _stream, bool _readElements, voi
   {
     if ("Local" == m_ElementDataFileName || "LOCAL" == m_ElementDataFileName || "local" == m_ElementDataFileName)
     {
-      M_ReadElements(m_ReadStream, m_ElementData, m_Length);
+      if (!M_ReadElements(m_ReadStream, m_ElementData, m_Length))
+      {
+        m_ReadStream = nullptr;
+        return false;
+      }
     }
     else
     {
@@ -672,9 +676,14 @@ MetaArray::ReadStream(METAIO_STREAM::ifstream * _stream, bool _readElements, voi
         m_ReadStream = nullptr;
         return false;
       }
-      M_ReadElements(readStreamTemp, m_ElementData, m_Length);
+      const bool elementsRead = M_ReadElements(readStreamTemp, m_ElementData, m_Length);
       readStreamTemp->close();
       delete readStreamTemp;
+      if (!elementsRead)
+      {
+        m_ReadStream = nullptr;
+        return false;
+      }
     }
   }
 
@@ -1008,7 +1017,11 @@ MetaArray::M_ReadElements(METAIO_STREAM::ifstream * _fstream, void * _data, int 
       double tf;
       for (int i = 0; i < _dataQuantity * m_ElementNumberOfChannels; i++)
       {
-        *_fstream >> tf;
+        if (!MET_ReadTextValue(*_fstream, tf))
+        {
+          std::cerr << "MetaArray: M_ReadElements: data not read completely" << '\n';
+          return false;
+        }
         MET_DoubleToValue(tf, m_ElementType, _data, i);
         _fstream->get();
       }

@@ -246,11 +246,12 @@ MetaBlob::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  auto nPoints = static_cast<int>(m_NPoints);
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &nPoints))
   {
-    m_NPoints = static_cast<size_t>(mF->value[0]);
+    return false;
   }
+  m_NPoints = static_cast<size_t>(nPoints);
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
   if (mF && mF->defined)
@@ -297,6 +298,11 @@ MetaBlob::M_Read()
 
   delete[] pntVal;
 
+  if (!m_BinaryData && m_NPoints > 0)
+  {
+    pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims + 4);
+  }
+
   std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims + 4)));
 
   if (m_BinaryData)
@@ -331,13 +337,12 @@ MetaBlob::M_Read()
   {
     for (size_t j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new BlobPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaBlob: M_Read: data not read completely" << '\n';
+        return false;
       }
+      auto * pnt = new BlobPnt(m_NDims);
 
       int d;
       for (d = 0; d < m_NDims; d++)

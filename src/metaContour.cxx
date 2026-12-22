@@ -366,10 +366,9 @@ MetaContour::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NControlPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetFieldCount("NControlPoints", &m_Fields, &m_NControlPoints))
   {
-    m_NControlPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ControlPointDim", &m_Fields);
@@ -492,17 +491,20 @@ MetaContour::M_Read()
   }
   else
   {
-    auto * v = new float[pntDim];
+    if (m_NControlPoints > 0)
+    {
+      pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims * 3 + 5);
+    }
+    std::vector<float> v(static_cast<size_t>(pntDim));
 
     for (int j = 0; j < m_NControlPoints; j++)
     {
-      auto * pnt = new ContourControlPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get(); // char c =
+        std::cout << "MetaContour: M_Read: data not read completely" << '\n';
+        return false;
       }
+      auto * pnt = new ContourControlPnt(m_NDims);
 
       unsigned long pos = 0;
       pnt->m_Id = static_cast<unsigned int>(v[pos]);
@@ -535,8 +537,6 @@ MetaContour::M_Read()
 
       m_ControlPointsList.push_back(pnt);
     }
-
-    delete[] v;
 
     char c = ' ';
     while ((c != '\n') && m_ReadStream->good())
@@ -576,12 +576,19 @@ MetaContour::M_Read()
     mF->terminateRead = true;
     m_Fields.push_back(mF);
 
-    MET_Read(*m_ReadStream, &m_Fields);
+    const bool complete = MET_Read(*m_ReadStream, &m_Fields);
 
-    mF = MET_GetFieldRecord("NInterpolatedPoints", &m_Fields);
-    if (mF->defined)
+    // The writer leaves out all of these fields if there are no points.
+    mF = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields);
+    if (!complete && mF->defined)
     {
-      m_NInterpolatedPoints = static_cast<int>(mF->value[0]);
+      std::cout << "MetaContour: M_Read: interpolated points are missing" << '\n';
+      return false;
+    }
+
+    if (!MET_GetFieldCount("NInterpolatedPoints", &m_Fields, &m_NInterpolatedPoints))
+    {
+      return false;
     }
 
     mF = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields);
@@ -676,17 +683,20 @@ MetaContour::M_Read()
     }
     else
     {
-      auto * v = new float[pntDim];
+      if (m_NInterpolatedPoints > 0)
+      {
+        pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims + 5);
+      }
+      std::vector<float> v(static_cast<size_t>(pntDim));
 
       for (int j = 0; j < m_NInterpolatedPoints; j++)
       {
-        auto * pnt = new ContourInterpolatedPnt(m_NDims);
-
-        for (int k = 0; k < pntDim; k++)
+        if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
         {
-          *m_ReadStream >> v[k];
-          m_ReadStream->get(); // char c =
+          std::cout << "MetaContour: M_Read: data not read completely" << '\n';
+          return false;
         }
+        auto * pnt = new ContourInterpolatedPnt(m_NDims);
 
         unsigned long pos = 0;
         pnt->m_Id = static_cast<unsigned int>(v[pos]);
@@ -707,8 +717,6 @@ MetaContour::M_Read()
 
         m_InterpolatedPointsList.push_back(pnt);
       }
-
-      delete[] v;
 
       char c = ' ';
       while ((c != '\n') && m_ReadStream->good())
