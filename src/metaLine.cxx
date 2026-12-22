@@ -283,6 +283,12 @@ MetaLine::M_Read()
   }
   delete[] pntVal;
 
+  if (m_NPoints > 0 && m_NDims < 1)
+  {
+    std::cout << "MetaLine: M_Read: points need at least 1 dimension" << '\n';
+    return false;
+  }
+
   float v[16];
 
   if (m_BinaryData)

@@ -16,6 +16,8 @@
 
 #include "metaSurface.h"
 
+#include <algorithm>
+
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
 {
@@ -273,7 +275,7 @@ MetaSurface::M_Read()
   delete[] pntVal;
 
 
-  float v[16];
+  std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims * 2)));
 
   if (m_BinaryData)
   {

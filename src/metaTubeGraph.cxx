@@ -333,7 +333,12 @@ MetaTubeGraph::M_Read()
   }
   delete[] pntVal;
 
-  float v[30];
+  if (posTx + m_NDims * m_NDims > pntDim)
+  {
+    posTx = -1;
+  }
+
+  std::vector<float> v(static_cast<size_t>(pntDim));
 
   if (m_Event)
   {
@@ -363,8 +368,11 @@ MetaTubeGraph::M_Read()
     {
       auto * pnt = new TubeGraphPnt(m_NDims);
 
-      MET_ValueToDouble(m_ElementType, _data, posGraphNode, &td);
-      pnt->m_GraphNode = static_cast<int>(td);
+      if (posGraphNode != -1)
+      {
+        MET_ValueToDouble(m_ElementType, _data, posGraphNode, &td);
+        pnt->m_GraphNode = static_cast<int>(td);
+      }
 
       if (posR != -1)
       {
@@ -407,7 +415,10 @@ MetaTubeGraph::M_Read()
         m_ReadStream->get();
       }
 
-      pnt->m_GraphNode = static_cast<int>(v[posGraphNode]);
+      if (posGraphNode != -1)
+      {
+        pnt->m_GraphNode = static_cast<int>(v[posGraphNode]);
+      }
 
       if (posR != -1)
       {
@@ -419,7 +430,7 @@ MetaTubeGraph::M_Read()
         pnt->m_P = v[posP];
       }
 
-      if (posTx >= 0 && posTx < pntDim)
+      if (posTx != -1)
       {
         for (int r = 0; r < m_NDims * m_NDims; r++)
         {

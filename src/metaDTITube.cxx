@@ -415,7 +415,14 @@ MetaDTITube::M_Read()
   }
   delete[] pntVal;
 
-  float v[50];
+  // ASCII points always have x and y; binary points have NDims coordinates.
+  if (!m_BinaryData && m_NPoints > 0 && m_NDims < 2)
+  {
+    std::cout << "MetaDTITube: M_Read: ASCII points need at least 2 dimensions" << '\n';
+    return false;
+  }
+
+  std::vector<float> v(static_cast<size_t>(pntDim));
 
   if (m_Event)
   {
