@@ -102,6 +102,24 @@ MET_GetFieldRecordNumber(const char * _fieldName, std::vector<MET_FieldRecordTyp
   return -1;
 }
 
+bool
+MET_GetFieldCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int * _count)
+{
+  const MET_FieldRecordType * field = MET_GetFieldRecord(_fieldName, _fields);
+  if (field == nullptr || !field->defined)
+  {
+    return true;
+  }
+  const double value = field->value[0];
+  if (!(value >= 0 && value <= std::numeric_limits<int>::max()))
+  {
+    std::cerr << _fieldName << " is out of range" << '\n';
+    return false;
+  }
+  *_count = static_cast<int>(value);
+  return true;
+}
+
 
 //
 // Sizeof METTYPE
@@ -1002,9 +1020,12 @@ ReadPointValues(std::istream &        _fp,
     std::cerr << "MET_ReadPointValues: unsupported element type" << '\n';
     return false;
   }
-  if (_nPoints < 0 || _valuesPerPoint < 0 ||
-      (_valuesPerPoint > 0 &&
-       _nPoints > std::numeric_limits<std::streamoff>::max() / _valuesPerPoint / elementSize))
+  if (_nPoints == 0)
+  {
+    return true;
+  }
+  if (_nPoints < 0 || _valuesPerPoint <= 0 ||
+      _nPoints > std::numeric_limits<std::streamoff>::max() / _valuesPerPoint / elementSize)
   {
     std::cerr << "MET_ReadPointValues: number of points out of range" << '\n';
     return false;
@@ -1141,6 +1162,53 @@ MET_ReadTextValue(std::istream & _fp, double & _value, MET_ValueEnumType _type)
     _value = -_value;
   }
   return true;
+}
+
+bool
+MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values)
+{
+  for (int i = 0; i < _nValues; i++)
+  {
+    double value = 0;
+    if (!MET_ReadTextValue(_fp, value))
+    {
+      return false;
+    }
+    _values[i] = static_cast<float>(value);
+    // Leave the end of the line for the callers, which skip to it after the last row.
+    if (_fp.peek() != '\n')
+    {
+      _fp.get();
+    }
+  }
+  return _nValues > 0;
+}
+
+int
+MET_GetTextColumns(std::istream & _fp, int _named, int _written)
+{
+  if (_named <= _written)
+  {
+    return _named;
+  }
+  const std::string    valueCharacters = "+-.()";
+  const std::streampos start = _fp.tellg();
+  int                  columns = 0;
+  bool                 inColumn = false;
+  int                  c = _fp.get();
+  while (c != EOF && columns <= _written && (c != '\n' || columns == 0))
+  {
+    const bool isValue = isalnum(c) != 0 || valueCharacters.find(static_cast<char>(c)) != std::string::npos;
+    if (isValue && !inColumn)
+    {
+      ++columns;
+    }
+    inColumn = isValue;
+    c = _fp.get();
+  }
+  _fp.clear();
+  _fp.seekg(start);
+  return (c == '\n' || c == EOF) && columns == _written ? _written : _named;
 }
 
 bool

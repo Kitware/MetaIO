@@ -246,10 +246,9 @@ MetaLandmark::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -297,6 +296,11 @@ MetaLandmark::M_Read()
   }
   delete[] pntVal;
 
+  if (!m_BinaryData && m_NPoints > 0)
+  {
+    pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims + 4);
+  }
+
   std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims + 4)));
 
   if (m_BinaryData)
@@ -331,13 +335,12 @@ MetaLandmark::M_Read()
   {
     for (j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new LandmarkPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaLandmark: M_Read: data not read completely" << '\n';
+        return false;
       }
+      auto * pnt = new LandmarkPnt(m_NDims);
 
       int d;
       for (d = 0; d < m_NDims; d++)

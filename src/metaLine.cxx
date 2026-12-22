@@ -254,10 +254,9 @@ MetaLine::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF && mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -288,8 +287,6 @@ MetaLine::M_Read()
     std::cout << "MetaLine: M_Read: points need at least 1 dimension" << '\n';
     return false;
   }
-
-  float v[16];
 
   if (m_BinaryData)
   {
@@ -329,46 +326,34 @@ MetaLine::M_Read()
   }
   else
   {
+    std::vector<float> v(static_cast<size_t>(m_NDims * m_NDims + 4));
     for (int j = 0; j < m_NPoints; j++)
     {
-      auto * pnt = new LinePnt(m_NDims);
-
-      int k;
-      int d;
-      for (k = 0; k < m_NDims; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, static_cast<int>(v.size()), v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaLine: M_Read: data not read completely" << '\n';
+        return false;
       }
 
-      // float* x = new float[m_NDims];
+      auto * pnt = new LinePnt(m_NDims);
+      size_t i = 0;
+      int    d;
       for (d = 0; d < m_NDims; d++)
       {
-        pnt->m_X[d] = v[d];
+        pnt->m_X[d] = v[i++];
       }
 
-      // pnt.m_X = x;
-
-      for (k = 0; k < m_NDims - 1; k++)
+      for (int l = 0; l < m_NDims - 1; l++)
       {
-        for (int jj = 0; jj < m_NDims; jj++)
-        {
-          *m_ReadStream >> v[jj];
-          m_ReadStream->get();
-        }
-
-        // float* n = new float[m_NDims];
         for (d = 0; d < m_NDims; d++)
         {
-          pnt->m_V[k][d] = v[d];
+          pnt->m_V[l][d] = v[i++];
         }
-        // pnt.m_V[k] = n;
       }
-      for (k = 0; k < 4; k++)
+
+      for (d = 0; d < 4; d++)
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
-        pnt->m_Color[k] = v[k];
+        pnt->m_Color[d] = v[i++];
       }
 
       m_PointList.push_back(pnt);
