@@ -1064,6 +1064,7 @@ MET_ReadPointValues(std::istream &       _fp,
 bool
 MET_ReadTextValue(std::istream & _fp, double & _value)
 {
+  _value = 0; // operator>> leaves it unchanged at the end of the file
   _fp >> std::ws;
   int  c = _fp.peek();
   bool negative = false;
@@ -1072,6 +1073,11 @@ MET_ReadTextValue(std::istream & _fp, double & _value)
     negative = c == '-';
     _fp.get();
     c = _fp.peek();
+    if (c == EOF || !(isalnum(c) || c == '.'))
+    {
+      _fp.setstate(std::ios::failbit);
+      return false;
+    }
   }
 
   if (c != EOF && isalpha(c))
@@ -1122,11 +1128,14 @@ MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values)
     double value = 0;
     if (!MET_ReadTextValue(_fp, value))
     {
-      std::cerr << "MET_ReadTextValues: data not read completely" << '\n';
       return false;
     }
     _values[i] = static_cast<float>(value);
-    _fp.get();
+    // Leave the end of the line for the callers, which skip to it after the last row.
+    if (_fp.peek() != '\n')
+    {
+      _fp.get();
+    }
   }
   return _nValues > 0;
 }
@@ -1138,23 +1147,24 @@ MET_GetTextColumns(std::istream & _fp, int _named, int _written)
   {
     return _named;
   }
+  const std::string    valueCharacters = "+-.()";
   const std::streampos start = _fp.tellg();
   int                  columns = 0;
   bool                 inColumn = false;
   int                  c = _fp.get();
   while (c != EOF && columns <= _written && (c != '\n' || columns == 0))
   {
-    const bool isBlank = isspace(c) != 0;
-    if (!isBlank && !inColumn)
+    const bool isValue = isalnum(c) != 0 || valueCharacters.find(static_cast<char>(c)) != std::string::npos;
+    if (isValue && !inColumn)
     {
       ++columns;
     }
-    inColumn = !isBlank;
+    inColumn = isValue;
     c = _fp.get();
   }
   _fp.clear();
   _fp.seekg(start);
-  return c == '\n' && columns == _written ? _written : _named;
+  return (c == '\n' || c == EOF) && columns == _written ? _written : _named;
 }
 
 bool

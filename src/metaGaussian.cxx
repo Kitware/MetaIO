@@ -111,6 +111,7 @@ MetaGaussian::M_SetupReadFields()
 
   mF = new MET_FieldRecordType;
   MET_InitReadField(mF, "Sigma", MET_FLOAT, true);
+  mF->terminateRead = true; // the next object of a scene can follow
   m_Fields.push_back(mF);
 }
 

@@ -167,7 +167,16 @@ MetaScene::Read(const char * _headerName)
 
     bool              objectRead = false;
     const std::string objectType = MET_ReadType(*m_ReadStream);
-    if (objectType.find("Tube") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "tre")))
+    if (objectType.find("TubeGraph") != std::string::npos)
+    {
+      auto * tubeGraph = new MetaTubeGraph();
+      tubeGraph->APIVersion(m_APIVersion);
+      tubeGraph->SetEvent(m_Event);
+      objectRead = tubeGraph->ReadStream(m_NDims, m_ReadStream);
+      m_ObjectList.push_back(tubeGraph);
+    }
+
+    else if (objectType.find("Tube") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "tre")))
     {
     const std::string subtype = MET_ReadSubType(*m_ReadStream);
       if (subtype.find("Vessel") != std::string::npos)
@@ -203,15 +212,6 @@ MetaScene::Read(const char * _headerName)
       transform->SetEvent(m_Event);
       objectRead = transform->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(transform);
-    }
-
-    else if (objectType.find("TubeGraph") != std::string::npos)
-    {
-      auto * tubeGraph = new MetaTubeGraph();
-      tubeGraph->APIVersion(m_APIVersion);
-      tubeGraph->SetEvent(m_Event);
-      objectRead = tubeGraph->ReadStream(m_NDims, m_ReadStream);
-      m_ObjectList.push_back(tubeGraph);
     }
 
     else if (objectType.find("Ellipse") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "elp")))
@@ -340,6 +340,10 @@ MetaScene::Read(const char * _headerName)
     if (!objectRead)
     {
       std::cerr << "MetaScene: Read: cannot read object " << i + 1 << " of " << m_NObjects << '\n';
+      if (m_Event)
+      {
+        m_Event->StopReading();
+      }
       m_ReadStream->close();
       return false;
     }

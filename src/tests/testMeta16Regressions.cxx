@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <string>
@@ -29,6 +30,9 @@
 #include <metaBlob.h>
 #include <metaContour.h>
 #include <metaDTITube.h>
+#include <metaEllipse.h>
+#include <metaEvent.h>
+#include <metaGaussian.h>
 #include <metaFEMObject.h>
 #include <metaForm.h>
 #include <metaImage.h>
@@ -846,11 +850,15 @@ TestArrays()
         "Read array with NDims as its length");
   MetaArray truncated;
   Check(!ReadArray(truncated, header + "False" + local + "1 2\n"), "Reject truncated ASCII array");
+  // A value too small to be normalized must not stand in for the missing ones.
+  MetaArray truncatedTiny;
+  Check(!ReadArray(truncatedTiny, "Length = 6\nElementType = MET_DOUBLE\nBinaryData = False" + local + "1 1e-310\n"),
+        "Reject ASCII array truncated after a tiny value");
   MetaArray truncatedBinary;
   Check(!ReadArray(truncatedBinary, header + "True" + local + "12345678"), "Reject truncated binary array");
 
   for (const char * const size : { "Length = -1", "NDims = -1", "Length = 1073741825", "Length = 1e300",
-                                   "Length = 65536\nElementNumberOfChannels = 65537", "Length = 3\nElementNumberOfChannels = 0",
+                                   "Length = 65536\nElementNumberOfChannels = 65536", "Length = 3\nElementNumberOfChannels = 0",
                                    "Length = 3\nElementNumberOfChannels = -1" })
   {
     MetaArray badSize;
@@ -865,6 +873,8 @@ TestArrays()
     Check(!ReadArray(typedArray, "Length = 2" + values), std::string("Reject array of ") + type);
     MetaImage typedImage;
     Check(!ReadText(typedImage, "ObjectType = Image\nNDims = 1\nDimSize = 2" + values), std::string("Reject image of ") + type);
+    MetaImage typedHeader;
+    Check(typedHeader.Read("testMeta16_text.meta", false) && typedHeader.DimSize(0) == 2, std::string("Read header of image of ") + type);
     int       indexMin[1] = { 0 };
     int       indexMax[1] = { 1 };
     MetaImage typedROI;
@@ -901,8 +911,10 @@ TestTextPointValues()
   Check(RoundTrip2D<MetaTube, TubePnt>(), "Read 2D ASCII Tube");
   Check(RoundTrip2D<MetaDTITube, DTITubePnt>(), "Read 2D ASCII DTITube");
 
+  MetaDTITube tubeWritten(2);
+  tubeWritten.GetPoints().push_back(new DTITubePnt(2));
   MetaDTITube tube;
-  Check(tube.Read("testMeta16_points.meta") && tube.GetPoints().back()->m_TensorMatrix[0] == 1 &&
+  Check(tubeWritten.Write("testMeta16_points.meta") && tube.Read("testMeta16_points.meta") && tube.GetPoints().back()->m_TensorMatrix[0] == 1 &&
           tube.GetPoints().back()->m_TensorMatrix[1] == 0,
         "Read 2D ASCII DTITube tensor");
 
@@ -952,12 +964,89 @@ TestTextPointValues()
           specialRead.GetPoints().front()->m_Alpha3 > 0,
         "Read NaN, infinity and tiny values");
 
+  MetaBlob noNewline;
+  Check(ReadText(noNewline, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y z red green blue alpha\n"
+                            "NPoints = 1\nPoints = \n1 2 3 4 5 6") &&
+          noNewline.GetPoints().front()->m_X[1] == 2 && noNewline.GetPoints().front()->m_Color[3] == 6,
+        "Read a 2D row without a final newline");
+
+  MetaBlob commas2D;
+  Check(ReadText(commas2D, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y z red green blue alpha\n"
+                           "NPoints = 2\nPoints = \n1,2,3,4,5,6\n7, -8, 9, 1, 2, 3\n") &&
+          commas2D.GetPoints().size() == 2 && commas2D.GetPoints().back()->m_X[1] == -8,
+        "Read comma-separated 2D rows");
+
+  for (const char * const sign : { "+-5", "- 5", "-" })
+  {
+    MetaBlob badSign;
+    Check(!ReadText(badSign, std::string("ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\n"
+                                         "NPoints = 1\nPoints = \n1 2 3 4 5 ") + sign + '\n'),
+          std::string("Reject the value ") + sign);
+  }
+
+  MetaContour nanId;
+  Check(ReadText(nanId, "ObjectType = Contour\nNDims = 2\nClosed = 0\nControlPointDim = id x y xp yp v1 v2 r g b a\nNControlPoints = 1\n"
+                        "ControlPoints = \nnan 2 3 4 5 6 7 8 9 10 11 \n") &&
+          nanId.GetControlPoints().front()->m_Id == 0,
+        "Read contour with an id that is not a number");
+
   MetaBlob commas;
   Check(ReadText(commas, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 2\nPoints = \n"
                          "1,-2,1e-50,0,0,1\n3,4,0,0,0,.5") &&
           commas.GetPoints().size() == 2 && commas.GetPoints().front()->m_X[1] == -2 &&
           commas.GetPoints().back()->m_Color[3] == 0.5F,
         "Read comma-separated values without a final newline");
+}
+
+template <typename TObject>
+void
+CheckShortRows(const std::string & type, const std::string & names, int nValues)
+{
+  // The rows have as many columns as the writer stores, but the last names are for columns beyond them.
+  TObject object;
+  Check(!ReadText(object, "ObjectType = " + type + "\nNDims = 2\nElementType = MET_FLOAT\nPointDim = " + Repeat("unused ", 30) +
+                            names + "\nNPoints = 1\nPoints = \n" + Repeat("7 ", nValues) + '\n'),
+        "Reject " + type + " with names for missing columns");
+}
+
+struct CountingEvent : MetaEvent
+{
+  int  started = 0;
+  int  stopped = 0;
+  void StartReading(unsigned int) override { ++started; }
+  void StopReading() override { ++stopped; }
+};
+
+template <typename TObject>
+void
+CheckEvents(const std::string & type, const std::string & name, const std::string & text)
+{
+  CountingEvent event;
+  TObject       object;
+  object.SetEvent(&event);
+  Check(!ReadText(object, "ObjectType = " + type + "\nNDims = 2\n" + text) && event.started == 1 && event.stopped == 1,
+        "Stop the event when " + name + " cannot be read");
+}
+
+void
+TestFailedReads()
+{
+  CheckShortRows<MetaBlob>("Blob", "x y", 6);
+  CheckShortRows<MetaLandmark>("Landmark", "x y", 6);
+  CheckShortRows<MetaTubeGraph>("TubeGraph", "Node r p", 7);
+
+  CheckEvents<MetaScene>("Scene", "Scene", "NObjects = 1\nObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\n"
+                                  "NPoints = 1\nPoints = \n1 2 3\n");
+  for (const char * const binary : { "False", "True" })
+  {
+    const std::string start = std::string("BinaryData = ") + binary + "\nPointDim = ";
+    const std::string points = "\nNPoints = 2\nPoints = \n1 2 3\n";
+    const std::string suffix = std::string(", BinaryData = ") + binary;
+    CheckEvents<MetaTube>("Tube", "Tube" + suffix, start + "x y r" + points);
+    CheckEvents<MetaTubeGraph>("TubeGraph", "TubeGraph" + suffix, start + "Node r p" + points);
+    CheckEvents<MetaDTITube>("Tube", "DTITube" + suffix, start + "x y tensor1 tensor2 tensor3 tensor4 tensor5 tensor6" + points);
+  }
+  CheckEvents<MetaDTITube>("Tube", "DTITube without y", "PointDim = x a b c d e f g\nNPoints = 1\nPoints = \n1 2 3 4 5 6 7 8 \n");
 }
 
 void
@@ -994,6 +1083,103 @@ TestTruncatedScenes()
         "Read scene of contours without interpolated points");
 }
 
+// Read a scene in which other objects follow this one. The scene deletes the object.
+MetaObject *
+CheckInScene(MetaScene & read, const std::string & name, MetaObject * object)
+{
+  MetaScene written(2);
+  written.AddObject(object);
+  for (int i = 0; i < 2; ++i)
+  {
+    auto * ellipse = new MetaEllipse(2);
+    ellipse->Radius(3);
+    written.AddObject(ellipse);
+  }
+  const bool complete =
+    written.Write("testMeta16_text.meta") && read.Read("testMeta16_text.meta") && read.GetObjectList()->size() == 3;
+  Check(complete, "Read objects after " + name);
+  return complete ? read.GetObjectList()->front() : nullptr;
+}
+
+void
+TestObjectsInScenes()
+{
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Gaussian", new MetaGaussian(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Blob without points", new MetaBlob(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Landmark without points", new MetaLandmark(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Line without points", new MetaLine(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Surface without points", new MetaSurface(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Contour without points", new MetaContour(2));
+  }
+  {
+    auto * graph = new MetaTubeGraph(2);
+    graph->GetPoints().push_back(new TubeGraphPnt(2));
+    MetaScene scene;
+    Check(dynamic_cast<MetaTubeGraph *>(CheckInScene(scene, "TubeGraph", graph)) != nullptr, "Read TubeGraph from a scene");
+  }
+  {
+    // Rows that end without a space after the last value.
+    const std::string blob = "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 2\nPoints = \n"
+                             "1 2 3 4 5 6\n7 8 9 1 2 3\n";
+    const std::string mesh = "ObjectType = Mesh\nNDims = 3\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\n"
+                             "CellDataType = MET_FLOAT\nNCellTypes = 1\nPointDim = ID x y z\nNPoints = 1\nPoints = \n0 1 2 3\n"
+                             "CellType = VTX\nNCells = 1\nCells = \n0 0\nNCellLinks = 1\nCellLinks = \n0 1 0\n";
+    MetaScene         scene;
+    Check(ReadText(scene, "ObjectType = Scene\nNDims = 3\nNObjects = 4\n" + blob + mesh + blob + blob) &&
+            scene.GetObjectList()->size() == 4 &&
+            dynamic_cast<MetaMesh *>(*std::next(scene.GetObjectList()->begin()))->GetCellLinks().size() == 1,
+          "Read scene with rows that do not end with a space");
+  }
+  {
+    const std::string comments = "Comment = 1\nComment = 2\nComment = 3\nComment = 4\n";
+    const std::string contour = "ObjectType = Contour\nNDims = 2\nClosed = 0\nControlPointDim = id x y xp yp v1 v2 r g b a\nNControlPoints = 1\n"
+                                "ControlPoints = \n1 2 3 4 5 6 7 8 9 10 11 \n";
+    MetaScene         scene;
+    const bool        complete = ReadText(scene, "ObjectType = Scene\nNDims = 2\nNObjects = 2\n" + contour + "Comment = 1\n" + contour + comments +
+                                            "Interpolation = MET_EXPLICIT\n" + comments +
+                                            "InterpolatedPointDim = id x y r g b a\nNInterpolatedPoints = 1\nInterpolatedPoints = \n1 2 3 4 5 6 7 \n");
+    Check(complete && scene.GetObjectList()->size() == 2 &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->front())->GetInterpolatedPoints().empty() &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->back())->Interpolation() == MET_EXPLICIT_INTERPOLATION &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->back())->GetInterpolatedPoints().size() == 1,
+          "Read contours with comments before the interpolated points");
+  }
+  for (const MET_InterpolationEnumType type :
+       { MET_NO_INTERPOLATION, MET_EXPLICIT_INTERPOLATION, MET_BEZIER_INTERPOLATION, MET_LINEAR_INTERPOLATION })
+  {
+    for (const bool binary : { false, true })
+    {
+      auto * contour = new MetaContour(2);
+      contour->Interpolation(type);
+      contour->BinaryData(binary);
+      contour->GetControlPoints().push_back(new ContourControlPnt(2));
+      contour->GetInterpolatedPoints().push_back(new ContourInterpolatedPnt(2));
+      const std::string name = "Contour with interpolation " + std::to_string(type) + (binary ? ", binary" : "");
+      MetaScene         scene;
+      auto * const      contourRead = dynamic_cast<MetaContour *>(CheckInScene(scene, name, contour));
+      Check(contourRead != nullptr && contourRead->Interpolation() == type && contourRead->GetInterpolatedPoints().size() == 1,
+            "Read interpolated points of " + name);
+    }
+  }
+}
+
 void
 TestSlicesInROI()
 {
@@ -1020,6 +1206,16 @@ TestSlicesInROI()
   MetaImage listed;
   Check(listed.ReadROI(indexMin, indexMax, fileName) && listed.ElementData(1) == '2' && listed.ElementData(12) == '3',
         "Read ROI from a LIST");
+  // The last name does not need a newline.
+  std::ofstream(fileName, std::ios::binary) << "ObjectType = Image\nNDims = 3\nDimSize = 4 3 2\nElementType = MET_UCHAR\n"
+                                               "ElementDataFile = LIST\ntestMeta16_step1.raw\ntestMeta16_step2.raw";
+  int       endMin[3] = { 0, 0, 0 };
+  int       endMax[3] = { 3, 2, 1 };
+  MetaImage listEnd;
+  Check(listEnd.ReadROI(endMin, endMax, fileName) && listEnd.ElementData(23) == '2', "Read ROI from a LIST without a final newline");
+  MetaImage listEndRead;
+  Check(listEndRead.Read(fileName) && listEndRead.ElementData(23) == '2', "Read a LIST without a final newline");
+  std::ofstream(fileName, std::ios::binary) << list;
   indexMax[2] = 3;
   MetaImage shortList;
   Check(!shortList.ReadROI(indexMin, indexMax, fileName), "Reject ROI beyond the end of a LIST");
@@ -1059,10 +1255,11 @@ TestTextImageROI()
         "Read subsampled ASCII ROI");
 
   // More values than pixels must not be written past the buffer.
+  MetaImage extraWhole; // ReadROI does not free the data of an earlier Read
   MetaImage extra;
   int       wholeMin[2] = { 0, 0 };
   int       wholeMax[2] = { 3, 3 };
-  Check(ReadText(extra, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
+  Check(ReadText(extraWhole, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
         "Read ASCII ROI with extra values");
 
   int       outsideMax[2] = { 4, 3 };
@@ -1071,6 +1268,10 @@ TestTextImageROI()
   int       negativeMin[2] = { -1, 0 };
   MetaImage negative;
   Check(!negative.ReadROI(negativeMin, wholeMax, fileName), "Reject ROI with a negative index");
+  int       unsampledMin[2] = { 0, 0 };
+  int       unsampledMax[2] = { 3, 3 };
+  MetaImage unsampled;
+  Check(!unsampled.ReadROI(unsampledMin, unsampledMax, fileName, true, nullptr, 0), "Reject a subsampling factor of 0");
   MetaImage sampledOutside;
   Check(!sampledOutside.ReadROI(wholeMin, wholeMax, fileName, true, nullptr, 2), "Reject subsampled ROI outside the image");
 
@@ -1146,7 +1347,9 @@ main(int, char *[])
   TestTruncatedText();
   TestArrays();
   TestTextPointValues();
+  TestFailedReads();
   TestTruncatedScenes();
+  TestObjectsInScenes();
   TestSlicesInROI();
   TestTextImageROI();
   RemoveFiles();

@@ -76,7 +76,11 @@ ReadTextInt(std::istream & stream, int & value)
   {
     return false;
   }
-  stream.get();
+  // Leave the end of the line for the callers, which skip to it after the last row.
+  if (stream.peek() != '\n')
+  {
+    stream.get();
+  }
   return true;
 }
 
@@ -816,7 +820,7 @@ MetaMesh::M_Read()
         ReadTextInt(*m_ReadStream, link->m_Id) && ReadTextInt(*m_ReadStream, count) && count >= 0;
       for (int i = 0; i < count && complete; i++)
       {
-        int v;
+        int v = 0;
         complete = ReadTextInt(*m_ReadStream, v);
         link->m_Links.push_back(v);
       }

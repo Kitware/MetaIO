@@ -17,6 +17,7 @@
 #include "metaContour.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 
@@ -24,6 +25,13 @@
 namespace METAIO_NAMESPACE
 {
 #endif
+
+// Text ids are read as float, which can be nan or out of range.
+static unsigned int
+TextToId(float value)
+{
+  return std::fabs(value) <= 4294967296.0F ? static_cast<unsigned int>(static_cast<long long>(value)) : 0;
+}
 
 ContourControlPnt::ContourControlPnt(int dim)
 {
@@ -507,7 +515,7 @@ MetaContour::M_Read()
       auto * pnt = new ContourControlPnt(m_NDims);
 
       unsigned long pos = 0;
-      pnt->m_Id = static_cast<unsigned int>(v[pos]);
+      pnt->m_Id = TextToId(v[pos]);
       pos++;
 
       int d;
@@ -538,15 +546,24 @@ MetaContour::M_Read()
       m_ControlPointsList.push_back(pnt);
     }
 
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NControlPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 
-  // Read the interpolated point. The writer leaves this field out if there is no
-  // interpolation, so do not search past the first lines of a following object.
+  // The writer leaves out the interpolation and the interpolated points if there are none, so stop at
+  // the next object of a scene.
+  const auto addObjectType = [this] {
+    auto * const field = new MET_FieldRecordType;
+    MET_InitReadField(field, "ObjectType", MET_STRING, false);
+    field->terminateRead = true;
+    m_Fields.push_back(field);
+  };
   m_ReadStream->clear();
   std::streampos start = m_ReadStream->tellg();
   this->ClearFields();
@@ -554,7 +571,8 @@ MetaContour::M_Read()
   MET_InitReadField(mF, "Interpolation", MET_STRING, false);
   mF->terminateRead = true;
   m_Fields.push_back(mF);
-  MET_Read(*m_ReadStream, &m_Fields, '=', true, false);
+  addObjectType();
+  MET_Read(*m_ReadStream, &m_Fields, '=', false, false);
 
   mF = MET_GetFieldRecord("Interpolation", &m_Fields);
   if (mF && mF->defined)
@@ -567,36 +585,34 @@ MetaContour::M_Read()
     m_ReadStream->seekg(start);
   }
 
-  // Only read points if explicit interpolation. The writer leaves them out if there are none.
-  bool hasPoints = m_InterpolationType == MET_EXPLICIT_INTERPOLATION;
-  if (hasPoints)
+  // The writer stores the points for every type of interpolation.
+  start = m_ReadStream->tellg();
+  this->ClearFields();
+  mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "InterpolatedPointDim", MET_STRING, true);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "NInterpolatedPoints", MET_INT, true);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "InterpolatedPoints", MET_NONE, true);
+  mF->terminateRead = true;
+  m_Fields.push_back(mF);
+  addObjectType();
+
+  const bool complete = MET_Read(*m_ReadStream, &m_Fields, '=', false, false);
+  const bool hasPoints = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields)->defined ||
+                         MET_GetFieldRecord("NInterpolatedPoints", &m_Fields)->defined;
+  if (!hasPoints)
   {
-    start = m_ReadStream->tellg();
-    hasPoints = MET_ReadType(*m_ReadStream).empty();
     m_ReadStream->clear();
     m_ReadStream->seekg(start);
   }
   if (hasPoints)
   {
-    this->ClearFields();
-    mF = new MET_FieldRecordType;
-    MET_InitReadField(mF, "InterpolatedPointDim", MET_STRING, true);
-    m_Fields.push_back(mF);
-
-    mF = new MET_FieldRecordType;
-    MET_InitReadField(mF, "NInterpolatedPoints", MET_INT, true);
-    m_Fields.push_back(mF);
-
-    mF = new MET_FieldRecordType;
-    MET_InitReadField(mF, "InterpolatedPoints", MET_NONE, true);
-    mF->terminateRead = true;
-    m_Fields.push_back(mF);
-
-    const bool complete = MET_Read(*m_ReadStream, &m_Fields);
-
-    // The writer leaves out all of these fields if there are no points.
-    mF = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields);
-    if (!complete && mF->defined)
+    if (!complete)
     {
       std::cout << "MetaContour: M_Read: interpolated points are missing" << '\n';
       return false;
@@ -715,7 +731,7 @@ MetaContour::M_Read()
         auto * pnt = new ContourInterpolatedPnt(m_NDims);
 
         unsigned long pos = 0;
-        pnt->m_Id = static_cast<unsigned int>(v[pos]);
+        pnt->m_Id = TextToId(v[pos]);
         pos++;
 
         int d;
@@ -734,10 +750,13 @@ MetaContour::M_Read()
         m_InterpolatedPointsList.push_back(pnt);
       }
 
-      char c = ' ';
-      while ((c != '\n') && m_ReadStream->good())
+      if (m_NInterpolatedPoints > 0)
       {
-        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+        char c = ' ';
+        while ((c != '\n') && m_ReadStream->good())
+        {
+          c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+        }
       }
     }
   }

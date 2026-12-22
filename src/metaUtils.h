@@ -177,9 +177,10 @@ bool
 MET_StringToWordArray(const char * s, int * n, char *** val);
 
 /** Read nPoints * valuesPerPoint binary values stored as _type, converted to
- *  float. Returns false if the type is not a scalar number, the counts are
- *  negative, or the stream ends early. Memory use is bounded by the data
- *  actually present, not by the requested count. */
+ *  float. Returns false if the type is not a scalar number, nPoints is
+ *  negative, there are points but valuesPerPoint is not positive, or the stream
+ *  ends early. Memory use is bounded by the data actually present, not by the
+ *  requested count. */
 METAIO_EXPORT
 bool
 MET_ReadPointValues(std::istream &       _fp,
@@ -194,7 +195,8 @@ METAIO_EXPORT
 bool
 MET_ReadTextValue(std::istream & _fp, double & _value);
 
-/** Read ASCII numbers that are each followed by one separator character.
+/** Read ASCII numbers that are each followed by one separator character. The end
+ *  of the line after the last number is not read.
  *  Returns false if there are fewer than nValues, or if nValues is not positive. */
 METAIO_EXPORT
 bool

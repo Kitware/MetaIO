@@ -11,6 +11,7 @@
 ============================================================================*/
 #include "metaTubeGraph.h"
 
+#include <algorithm>
 #ifdef _MSC_VER
 #  pragma warning(disable : 4702)
 #endif
@@ -366,6 +367,11 @@ MetaTubeGraph::M_Read()
   {
     posTx = -1;
   }
+  if (std::max({ posGraphNode, posR, posP }) >= pntDim)
+  {
+    std::cout << "MetaTubeGraph: M_Read: PointDim does not match the data" << '\n';
+    return false;
+  }
 
   std::vector<float> v(static_cast<size_t>(pntDim));
 
@@ -373,6 +379,13 @@ MetaTubeGraph::M_Read()
   {
     m_Event->StartReading(static_cast<unsigned int>(m_NPoints));
   }
+  const auto fail = [this] {
+    if (m_Event)
+    {
+      m_Event->StopReading();
+    }
+    return false;
+  };
 
   if (m_BinaryData)
   {
@@ -380,7 +393,7 @@ MetaTubeGraph::M_Read()
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values))
     {
       std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
-      return false;
+      return fail();
     }
 
     for (j = 0; j < static_cast<unsigned int>(m_NPoints); j++)
@@ -425,7 +438,7 @@ MetaTubeGraph::M_Read()
       if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
         std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
-        return false;
+        return fail();
       }
       auto * pnt = new TubeGraphPnt(m_NDims);
 

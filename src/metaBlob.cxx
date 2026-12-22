@@ -301,6 +301,11 @@ MetaBlob::M_Read()
   if (!m_BinaryData && m_NPoints > 0)
   {
     pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims + 4);
+    if (*std::max_element(posDim.begin(), posDim.begin() + m_NDims) >= pntDim)
+    {
+      std::cout << "MetaBlob: M_Read: PointDim does not match the data" << '\n';
+      return false;
+    }
   }
 
   std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims + 4)));
