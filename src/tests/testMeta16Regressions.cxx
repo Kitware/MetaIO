@@ -12,6 +12,8 @@
 #  include <sys/stat.h>
 #endif
 
+#include <metaDTITube.h>
+#include <metaForm.h>
 #include <metaImage.h>
 #include <metaTransform.h>
 
@@ -193,6 +195,75 @@ TestMalformedHeaders()
 }
 
 void
+TestLongStringFields()
+{
+  // String header values longer than the char[255] members must be truncated,
+  // not copied past them into the following members.
+  const std::string longValue(450, 'N');
+  {
+    std::ofstream out("testMeta16_longstrings.mha", std::ios::binary);
+    out << "ObjectType = Image\nNDims = 2\nComment = " << longValue << "\nObjectSubType = " << longValue
+        << "\nName = " << longValue << "\nAcquisitionDate = " << longValue
+        << "\nDimSize = 2 2\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n";
+    out.write("\x01\x02\x03\x04", 4);
+  }
+  MetaImage    reference;
+  MetaImage    image;
+  const bool   ok = image.Read("testMeta16_longstrings.mha");
+  Check(ok && strlen(image.Name()) == 254 && strlen(image.Comment()) == 254 &&
+          strlen(image.ObjectSubTypeName()) == 254 && strlen(image.AcquisitionDate()) == 254,
+        "Truncate long string fields");
+
+  {
+    std::ofstream out("testMeta16_longform.meta", std::ios::binary);
+    out << "ObjectType = Form\nFormTypeName = " << longValue << "\nName = " << longValue << "\nComment = " << longValue
+        << '\n';
+  }
+  MetaForm form;
+  form.Read("testMeta16_longform.meta");
+  Check(strlen(form.FormTypeName()) == 254 && strlen(form.Name()) == 254 && strlen(form.Comment()) == 254,
+        "Truncate long form fields");
+  Check(image.GetDoublePrecision() == reference.GetDoublePrecision(), "Long Name leaves following members intact");
+}
+
+void
+TestLongDTIPointDim()
+{
+  // A PointDim header value longer than 255 bytes must not overflow a stack buffer.
+  std::string pointDim("x y z");
+  for (int i = 0; pointDim.size() < 400; ++i)
+  {
+    pointDim += " t" + std::to_string(i);
+  }
+  {
+    std::ofstream out("testMeta16_longpointdim.tre", std::ios::binary);
+    out << "ObjectType = Tube\nObjectSubType = DTI\nNDims = 3\nPointDim = " << pointDim
+        << "\nNPoints = 0\nPoints = \n";
+  }
+  MetaDTITube tube;
+  Check(tube.Read("testMeta16_longpointdim.tre") && strlen(tube.PointDim()) == pointDim.size(),
+        "Read long DTI PointDim");
+}
+
+void
+TestLongUnknownKey()
+{
+  // An unknown header key longer than the 255-byte field name must be truncated.
+  const std::string longKey(400, 'K');
+  {
+    std::ofstream out("testMeta16_longkey.mha", std::ios::binary);
+    out << "ObjectType = Image\nNDims = 2\n" << longKey
+        << " = v\nDimSize = 2 2\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n";
+    out.write("\x01\x02\x03\x04", 4);
+  }
+  MetaImage  image;
+  const bool ok = image.Read("testMeta16_longkey.mha");
+  Check(ok && image.GetNumberOfAdditionalReadFields() == 1 && strlen(image.GetAdditionalReadFieldName(0)) == 254 &&
+          strcmp(image.GetAdditionalReadFieldValue(0), "v") == 0,
+        "Truncate long unknown header key");
+}
+
+void
 TestTransformParameters()
 {
   const double  first[3] = { 1, 2, 3 };
@@ -211,6 +282,9 @@ main(int, char *[])
   TestUtf8FieldValues();
   TestPercentInDirectory();
   TestMalformedHeaders();
+  TestLongStringFields();
+  TestLongDTIPointDim();
+  TestLongUnknownKey();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

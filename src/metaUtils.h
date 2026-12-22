@@ -292,6 +292,19 @@ MET_StringStripEnd(MET_ASCII_CHAR_TYPE * str)
   }
 }
 
+/** Copy a string into a fixed-size buffer, truncating it if it is too long. */
+template <size_t N>
+inline void
+MET_CopyString(char (&_dest)[N], const char * _src)
+{
+  size_t i = 0;
+  for (; i + 1 < N && _src[i] != '\0'; ++i)
+  {
+    _dest[i] = _src[i];
+  }
+  _dest[i] = '\0';
+}
+
 
 // VALUES
 METAIO_EXPORT

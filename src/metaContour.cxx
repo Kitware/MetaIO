@@ -373,7 +373,7 @@ MetaContour::M_Read()
   mF = MET_GetFieldRecord("ControlPointDim", &m_Fields);
   if (mF && mF->defined)
   {
-    strcpy(m_ControlPointDim, reinterpret_cast<char *>(mF->value));
+    MET_CopyString(m_ControlPointDim, reinterpret_cast<char *>(mF->value));
   }
 
   int     pntDim;
@@ -576,7 +576,7 @@ MetaContour::M_Read()
     mF = MET_GetFieldRecord("InterpolatedPointDim", &m_Fields);
     if (mF->defined)
     {
-      strcpy(m_InterpolatedPointDim, reinterpret_cast<char *>(mF->value));
+      MET_CopyString(m_InterpolatedPointDim, reinterpret_cast<char *>(mF->value));
     }
 
     MET_StringToWordArray(m_InterpolatedPointDim, &pntDim, &pntVal);

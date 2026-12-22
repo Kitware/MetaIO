@@ -1105,7 +1105,7 @@ MET_InitReadField(MET_FieldRecordType * _mf,
                   int                   _dependsOn,
                   size_t                _length)
 {
-  strcpy(_mf->name, _name);
+  MET_CopyString(_mf->name, _name);
   _mf->type = _type;
   _mf->defined = false;
   _mf->dependsOn = _dependsOn;
