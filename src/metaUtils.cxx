@@ -727,6 +727,8 @@ MET_UncompressStream(METAIO_STREAM::ifstream *            stream,
     int inflate_error = inflate(d_stream, Z_NO_FLUSH);
     if (inflate_error < 0)
     {
+      delete[] outdata;
+      delete[] inputBuffer;
       return -1;
     }
 

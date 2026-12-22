@@ -3367,6 +3367,7 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
         // if there was a read error
         if (rOff == -1)
         {
+          delete[] subdata;
           delete[] currentIndex;
           return false;
         }
