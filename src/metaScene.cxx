@@ -165,6 +165,7 @@ MetaScene::Read(const char * _headerName)
       m_Event->SetCurrentIteration(static_cast<unsigned int>(i + 1));
     }
 
+    bool              objectRead = false;
     const std::string objectType = MET_ReadType(*m_ReadStream);
     if (objectType.find("Tube") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "tre")))
     {
@@ -174,7 +175,7 @@ MetaScene::Read(const char * _headerName)
         auto * vesseltube = new MetaVesselTube();
         vesseltube->APIVersion(m_APIVersion);
         vesseltube->SetEvent(m_Event);
-        vesseltube->ReadStream(m_NDims, m_ReadStream);
+        objectRead = vesseltube->ReadStream(m_NDims, m_ReadStream);
         m_ObjectList.push_back(vesseltube);
       }
       else if (subtype.find("DTI") != std::string::npos)
@@ -182,7 +183,7 @@ MetaScene::Read(const char * _headerName)
         auto * dtitube = new MetaDTITube();
         dtitube->APIVersion(m_APIVersion);
         dtitube->SetEvent(m_Event);
-        dtitube->ReadStream(m_NDims, m_ReadStream);
+        objectRead = dtitube->ReadStream(m_NDims, m_ReadStream);
         m_ObjectList.push_back(dtitube);
       }
       else
@@ -190,7 +191,7 @@ MetaScene::Read(const char * _headerName)
         auto * tube = new MetaTube();
         tube->APIVersion(m_APIVersion);
         tube->SetEvent(m_Event);
-        tube->ReadStream(m_NDims, m_ReadStream);
+        objectRead = tube->ReadStream(m_NDims, m_ReadStream);
         m_ObjectList.push_back(tube);
       }
     }
@@ -200,7 +201,7 @@ MetaScene::Read(const char * _headerName)
       auto * transform = new MetaTransform();
       transform->APIVersion(m_APIVersion);
       transform->SetEvent(m_Event);
-      transform->ReadStream(m_NDims, m_ReadStream);
+      objectRead = transform->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(transform);
     }
 
@@ -209,7 +210,7 @@ MetaScene::Read(const char * _headerName)
       auto * tubeGraph = new MetaTubeGraph();
       tubeGraph->APIVersion(m_APIVersion);
       tubeGraph->SetEvent(m_Event);
-      tubeGraph->ReadStream(m_NDims, m_ReadStream);
+      objectRead = tubeGraph->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(tubeGraph);
     }
 
@@ -218,7 +219,7 @@ MetaScene::Read(const char * _headerName)
       auto * ellipse = new MetaEllipse();
       ellipse->APIVersion(m_APIVersion);
       ellipse->SetEvent(m_Event);
-      ellipse->ReadStream(m_NDims, m_ReadStream);
+      objectRead = ellipse->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(ellipse);
     }
 
@@ -227,7 +228,7 @@ MetaScene::Read(const char * _headerName)
       auto * contour = new MetaContour();
       contour->APIVersion(m_APIVersion);
       contour->SetEvent(m_Event);
-      contour->ReadStream(m_NDims, m_ReadStream);
+      objectRead = contour->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(contour);
     }
 
@@ -236,7 +237,7 @@ MetaScene::Read(const char * _headerName)
       auto * arrow = new MetaArrow();
       arrow->APIVersion(m_APIVersion);
       arrow->SetEvent(m_Event);
-      arrow->ReadStream(m_NDims, m_ReadStream);
+      objectRead = arrow->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(arrow);
     }
 
@@ -245,7 +246,7 @@ MetaScene::Read(const char * _headerName)
       auto * gaussian = new MetaGaussian();
       gaussian->APIVersion(m_APIVersion);
       gaussian->SetEvent(m_Event);
-      gaussian->ReadStream(m_NDims, m_ReadStream);
+      objectRead = gaussian->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(gaussian);
     }
 
@@ -255,7 +256,7 @@ MetaScene::Read(const char * _headerName)
       auto * image = new MetaImage();
       image->APIVersion(m_APIVersion);
       image->SetEvent(m_Event);
-      image->ReadStream(m_NDims, m_ReadStream);
+      objectRead = image->ReadStream(m_NDims, m_ReadStream);
       image->ElementByteOrderFix();
       m_ObjectList.push_back(image);
     }
@@ -265,7 +266,7 @@ MetaScene::Read(const char * _headerName)
       auto * blob = new MetaBlob();
       blob->APIVersion(m_APIVersion);
       blob->SetEvent(m_Event);
-      blob->ReadStream(m_NDims, m_ReadStream);
+      objectRead = blob->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(blob);
     }
 
@@ -274,7 +275,7 @@ MetaScene::Read(const char * _headerName)
       auto * landmark = new MetaLandmark();
       landmark->APIVersion(m_APIVersion);
       landmark->SetEvent(m_Event);
-      landmark->ReadStream(m_NDims, m_ReadStream);
+      objectRead = landmark->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(landmark);
     }
 
@@ -283,7 +284,7 @@ MetaScene::Read(const char * _headerName)
       auto * surface = new MetaSurface();
       surface->APIVersion(m_APIVersion);
       surface->SetEvent(m_Event);
-      surface->ReadStream(m_NDims, m_ReadStream);
+      objectRead = surface->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(surface);
     }
 
@@ -292,7 +293,7 @@ MetaScene::Read(const char * _headerName)
       auto * line = new MetaLine();
       line->APIVersion(m_APIVersion);
       line->SetEvent(m_Event);
-      line->ReadStream(m_NDims, m_ReadStream);
+      objectRead = line->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(line);
     }
 
@@ -301,7 +302,7 @@ MetaScene::Read(const char * _headerName)
       auto * group = new MetaGroup();
       group->APIVersion(m_APIVersion);
       group->SetEvent(m_Event);
-      group->ReadStream(m_NDims, m_ReadStream);
+      objectRead = group->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(group);
     }
 
@@ -310,7 +311,7 @@ MetaScene::Read(const char * _headerName)
       auto * group = new MetaGroup();
       group->APIVersion(m_APIVersion);
       group->SetEvent(m_Event);
-      group->ReadStream(m_NDims, m_ReadStream);
+      objectRead = group->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(group);
     }
     else if (objectType.find("Mesh") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "msh")))
@@ -318,7 +319,7 @@ MetaScene::Read(const char * _headerName)
       auto * mesh = new MetaMesh();
       mesh->APIVersion(m_APIVersion);
       mesh->SetEvent(m_Event);
-      mesh->ReadStream(m_NDims, m_ReadStream);
+      objectRead = mesh->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(mesh);
     }
     else if (objectType.find("FEMObject") != std::string::npos || ((objectType.empty()) && !strcmp(suf, "fem")))
@@ -326,8 +327,21 @@ MetaScene::Read(const char * _headerName)
       auto * femobject = new MetaFEMObject();
       femobject->APIVersion(m_APIVersion);
       femobject->SetEvent(m_Event);
-      femobject->ReadStream(m_NDims, m_ReadStream);
+      objectRead = femobject->ReadStream(m_NDims, m_ReadStream);
       m_ObjectList.push_back(femobject);
+    }
+    else if (!objectType.empty())
+    {
+      // Objects of an unknown type cannot be skipped, so the rest is not read.
+      std::cerr << "MetaScene: Read: unknown object type " << objectType << '\n';
+      break;
+    }
+
+    if (!objectRead)
+    {
+      std::cerr << "MetaScene: Read: cannot read object " << i + 1 << " of " << m_NObjects << '\n';
+      m_ReadStream->close();
+      return false;
     }
   }
 
