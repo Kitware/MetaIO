@@ -868,7 +868,7 @@ MetaTube::M_Read()
       m_PointList.push_back(pnt);
     }
     char c = ' ';
-    while ((c != '\n') && (!m_ReadStream->eof()))
+    while ((c != '\n') && m_ReadStream->good())
     {
       c = static_cast<char>(m_ReadStream->get());
       // to avoid unrecognize charactere

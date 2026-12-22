@@ -552,7 +552,7 @@ MetaMesh::M_Read()
     }
 
     char c = ' ';
-    while ((c != '\n') && (!m_ReadStream->eof()))
+    while ((c != '\n') && m_ReadStream->good())
     {
       c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
     }
@@ -680,7 +680,7 @@ MetaMesh::M_Read()
 
 
       char c = ' ';
-      while ((c != '\n') && (!m_ReadStream->eof()))
+      while ((c != '\n') && m_ReadStream->good())
       {
         c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognized characters
       }
@@ -833,7 +833,7 @@ MetaMesh::M_Read()
     if (m_NCellLinks > 0)
     {
       char c = ' ';
-      while ((c != '\n') && (!m_ReadStream->eof()))
+      while ((c != '\n') && m_ReadStream->good())
       {
         c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognized characters
       }
