@@ -1710,7 +1710,7 @@ MetaObject::M_Read()
   mF = MET_GetFieldRecord("CenterOfRotation", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < mF->length; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       m_CenterOfRotation[i] = mF->value[i];
     }

@@ -444,7 +444,7 @@ MetaTransform::M_Read()
   int i;
   if (mF && mF->defined)
   {
-    for (i = 0; i < mF->length; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       gridSpacing[i] = mF->value[i];
     }
@@ -453,7 +453,7 @@ MetaTransform::M_Read()
   mF = MET_GetFieldRecord("GridOrigin", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < mF->length; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       gridOrigin[i] = mF->value[i];
     }
@@ -462,7 +462,7 @@ MetaTransform::M_Read()
   mF = MET_GetFieldRecord("GridRegionSize", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < mF->length; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       gridRegionSize[i] = mF->value[i];
     }
@@ -471,7 +471,7 @@ MetaTransform::M_Read()
   mF = MET_GetFieldRecord("GridRegionIndex", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < mF->length; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       gridRegionIndex[i] = mF->value[i];
     }

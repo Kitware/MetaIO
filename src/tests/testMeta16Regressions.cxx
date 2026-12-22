@@ -378,6 +378,36 @@ TestPointDimColumns()
 }
 
 void
+TestFixedSizeMembers()
+{
+  // Array lengths follow the NDims value in effect when the array is read, so
+  // a later, smaller NDims must not leave the longer length unchecked.
+  const std::string redefined = "NDims = 4000\nCenterOfRotation = " + Repeat("3 ", 4000) +
+                                "\nGridSpacing = " + Repeat("3 ", 4000) + "\nNDims = 3\n";
+  MetaTransform transform;
+  Check(ReadText(transform, "ObjectType = Transform\n" + redefined + "Order = 1\nNParameters = 1\nParameters = \n1\n") &&
+          transform.CenterOfRotation()[2] == 3 && transform.GridSpacing()[2] == 3 && transform.GridSpacing()[3] == 1,
+        "Bound arrays when NDims is redefined");
+
+  MetaImage image;
+  Check(ReadText(image,
+                 "ObjectType = Image\nNDims = 1\nElementSize = 5\nSequenceID = 5\nNDims = 2\nDimSize = 2 2\n"
+                 "ElementType = MET_UCHAR\nElementDataFile = LOCAL\n0123") &&
+          image.ElementSize()[0] == 5 && image.ElementSize()[1] == 1 && image.SequenceID(1) == 0,
+        "Ignore image array values that the header does not have");
+
+  MetaMesh mesh;
+  ReadText(mesh,
+           "ObjectType = Mesh\nNDims = 10\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\nCellDataType = MET_FLOAT\n"
+           "NCellTypes = 0\nPointDim = ID x y ...\nNPoints = 1\nPoints = \n1 2 3 4 5 6 7 8 9 10 11\n");
+  Check(mesh.GetPoints().size() == 1 && mesh.GetPoints().front()->m_X[9] == 11, "Read 10D mesh point");
+
+  MetaFEMObject fem;
+  Check(!ReadText(fem, "ObjectType = FEMObject\nNDims = 3\nElementDataFile = LOCAL\n<Node>\n0\n40 " + Repeat("1 ", 40) + "\n"),
+        "Reject FEM node with too many coordinates");
+}
+
+void
 TestTransformParameters()
 {
   const double  first[3] = { 1, 2, 3 };
@@ -400,6 +430,7 @@ main(int, char *[])
   TestLongDTIPointDim();
   TestLongUnknownKey();
   TestPointDimColumns();
+  TestFixedSizeMembers();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
