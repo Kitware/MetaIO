@@ -12,10 +12,19 @@
 #  include <sys/stat.h>
 #endif
 
+#include <metaBlob.h>
+#include <metaContour.h>
 #include <metaDTITube.h>
+#include <metaFEMObject.h>
 #include <metaForm.h>
 #include <metaImage.h>
+#include <metaLandmark.h>
+#include <metaLine.h>
+#include <metaMesh.h>
+#include <metaSurface.h>
 #include <metaTransform.h>
+#include <metaTube.h>
+#include <metaTubeGraph.h>
 
 namespace
 {
@@ -263,6 +272,111 @@ TestLongUnknownKey()
         "Truncate long unknown header key");
 }
 
+// Write a header and read it back with the given object type.
+template <typename TObject>
+bool
+ReadText(TObject & object, const std::string & text)
+{
+  const char * const fileName = "testMeta16_text.meta";
+  {
+    std::ofstream out(fileName, std::ios::binary);
+    out << text;
+  }
+  return object.Read(fileName);
+}
+
+std::string
+Repeat(const std::string & word, int count)
+{
+  std::string result;
+  for (int i = 0; i < count; ++i)
+  {
+    result += word;
+  }
+  return result;
+}
+
+void
+TestPointDimColumns()
+{
+  // One ASCII point with far more columns than the object has members.
+  // PointDim is longer than the 255-byte buffers that most objects keep it in.
+  const std::string columns = "\nNPoints = 1\nPoints = \n" + Repeat("2 ", 160) + "\n";
+  const std::string pointDim = "NDims = 3\nElementType = MET_FLOAT\nPointDim = x y z" + Repeat(" t", 150) + columns;
+
+  MetaTube tube;
+  Check(ReadText(tube, "ObjectType = Tube\n" + pointDim) && tube.GetPoints().front()->m_X[2] == 2,
+        "Tube with many point columns");
+  MetaDTITube dtiTube;
+  Check(ReadText(dtiTube, "ObjectType = Tube\nObjectSubType = DTI\nNDims = 3\nPointDim = x y z" + Repeat(" t", 150) + columns) &&
+          dtiTube.GetPoints().front()->m_X[2] == 2,
+        "DTI tube with many point columns");
+  MetaBlob blob;
+  Check(ReadText(blob, "ObjectType = Blob\n" + pointDim) && blob.GetPoints().front()->m_X[2] == 2,
+        "Blob with many point columns");
+  MetaLandmark landmark;
+  Check(ReadText(landmark, "ObjectType = Landmark\n" + pointDim) && landmark.GetPoints().front()->m_X[2] == 2,
+        "Landmark with many point columns");
+  MetaSurface surface;
+  Check(ReadText(surface, "ObjectType = Surface\n" + pointDim) && surface.GetPoints().front()->m_X[2] == 2,
+        "Surface with many point columns");
+  MetaTubeGraph graph;
+  Check(ReadText(graph, "ObjectType = TubeGraph\nNDims = 3\nPointDim = r p" + Repeat(" t", 117) + " txx" + columns) &&
+          graph.GetPoints().front()->m_R == 2,
+        "Tube graph without node column and with truncated tensor");
+
+  MetaTubeGraph longGraph;
+  Check(ReadText(longGraph, "ObjectType = TubeGraph\nNDims = 3\nPointDim = r p" + Repeat(" t", 150) + columns) &&
+          strlen(longGraph.PointDim()) == 254,
+        "Truncate tube graph PointDim");
+  MetaLine line;
+  Check(ReadText(line, "ObjectType = Line\n" + pointDim) && strlen(line.PointDim()) == 254, "Truncate line PointDim");
+  MetaMesh mesh;
+  ReadText(mesh,
+           "ObjectType = Mesh\nNDims = 3\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\nCellDataType = MET_FLOAT\n"
+           "NCellTypes = 0\nPointDim = ID x y" + Repeat(" t", 150) + "\nNPoints = 1\nPoints = \n1 2 3 4\n");
+  Check(mesh.GetPoints().size() == 1 && mesh.GetPoints().front()->m_X[2] == 4, "Mesh with long PointDim");
+  MetaContour longContour;
+  Check(ReadText(longContour,
+                 "ObjectType = Contour\nNDims = 3\nClosed = 0\nControlPointDim = id" + Repeat(" t", 150) +
+                   "\nNControlPoints = 1\nControlPoints = \n" + Repeat("2 ", 160) +
+                   "\nInterpolation = MET_EXPLICIT\nInterpolatedPointDim = id" + Repeat(" t", 150) +
+                   "\nNInterpolatedPoints = 1\nInterpolatedPoints = \n" + Repeat("2 ", 160) + "\n") &&
+          strlen(longContour.ControlPointDim()) == 254 && strlen(longContour.InterpolatedPointDim()) == 254,
+        "Truncate contour point dimensions");
+
+  MetaTube tube1D;
+  Check(ReadText(tube1D, "ObjectType = Tube\nNDims = 1\nPointDim = id x r\nNPoints = 1\nPoints = \n1 2 3\n") &&
+          tube1D.GetPoints().front()->m_X[0] == 2,
+        "Read 1D tube");
+  for (const char * const column : { "y", "ty", "v1y", "v2y" })
+  {
+    MetaTube tubeY;
+    Check(!ReadText(tubeY,
+                    std::string("ObjectType = Tube\nNDims = 1\nPointDim = id x ") + column +
+                      "\nNPoints = 1\nPoints = \n1 2 3\n"),
+          std::string("Reject 1D tube with column ") + column);
+  }
+  MetaLine line0D;
+  Check(!ReadText(line0D,
+                  "ObjectType = Line\nNDims = 0\nElementType = MET_FLOAT\nPointDim = x\nNPoints = 1\nPoints = \n1 2 3 4\n"),
+        "Reject 0D line point");
+
+  // The default PointDim names z, which a 2D point does not have.
+  MetaBlob blob2D;
+  Check(ReadText(blob2D,
+                 "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y z red green blue alpha\n"
+                 "NPoints = 1\nPoints = \n1 2 3 4 5 6 7\n") &&
+          blob2D.GetPoints().front()->m_X[1] == 2,
+        "2D blob with a z column");
+
+  MetaContour contour;
+  Check(!ReadText(contour,
+                  "ObjectType = Contour\nNDims = 3\nClosed = 0\nControlPointDim = id x\nNControlPoints = 1\nControlPoints = \n1 2\n"
+                  "Interpolation = MET_NO_INTERPOLATION\n"),
+        "Reject contour with too few point columns");
+}
+
 void
 TestTransformParameters()
 {
@@ -285,6 +399,7 @@ main(int, char *[])
   TestLongStringFields();
   TestLongDTIPointDim();
   TestLongUnknownKey();
+  TestPointDimColumns();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

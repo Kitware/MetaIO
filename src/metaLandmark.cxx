@@ -16,6 +16,8 @@
 
 #include "metaLandmark.h"
 
+#include <algorithm>
+
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
 {
@@ -263,12 +265,9 @@ MetaLandmark::M_Read()
     MET_CopyString(m_PointDim, reinterpret_cast<char *>(mF->value));
   }
 
-  int * posDim = new int[m_NDims];
-  int   i;
-  for (i = 0; i < m_NDims; i++)
-  {
-    posDim[i] = -1;
-  }
+  // x, y and z are always looked up, even when m_NDims < 3.
+  std::vector<int> posDim(static_cast<size_t>(std::max(m_NDims, 3)), -1);
+  int              i;
 
   int     pntDim;
   char ** pntVal = nullptr;
@@ -298,7 +297,7 @@ MetaLandmark::M_Read()
   }
   delete[] pntVal;
 
-  float v[16];
+  std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims + 4)));
 
   if (m_BinaryData)
   {
@@ -315,7 +314,6 @@ MetaLandmark::M_Read()
       std::cout << "MetaLandmark: m_Read: data not read completely" << '\n';
       std::cout << "   ideal = " << readSize << " : actual = " << gc << '\n';
       delete[] _data;
-      delete[] posDim;
       return false;
     }
 
@@ -371,7 +369,7 @@ MetaLandmark::M_Read()
       int d;
       for (d = 0; d < m_NDims; d++)
       {
-        pnt->m_X[d] = v[posDim[d]];
+        pnt->m_X[d] = posDim[d] >= 0 ? v[posDim[d]] : 0;
       }
 
       for (d = 0; d < 4; d++)
@@ -390,7 +388,6 @@ MetaLandmark::M_Read()
     }
   }
 
-  delete[] posDim;
   return true;
 }
 

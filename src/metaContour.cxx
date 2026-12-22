@@ -16,7 +16,6 @@
 
 #include "metaContour.h"
 
-#include <cassert>
 
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
@@ -387,6 +386,12 @@ MetaContour::M_Read()
   }
   delete[] pntVal;
 
+  if (m_NControlPoints > 0 && pntDim < 1 + m_NDims * 3 + 4)
+  {
+    std::cout << "MetaContour: M_Read: ControlPointDim has too few entries" << '\n';
+    return false;
+  }
+
   if (m_BinaryData)
   {
     int readSize = m_NControlPoints * pntDim * 4;
@@ -480,8 +485,6 @@ MetaContour::M_Read()
   else
   {
     auto * v = new float[pntDim];
-    // Ensure that there is enough space.
-    assert(pntDim >= 1 + m_NDims * 3 + 4);
 
     for (int j = 0; j < m_NControlPoints; j++)
     {
@@ -587,6 +590,12 @@ MetaContour::M_Read()
     }
     delete[] pntVal;
 
+    if (m_NInterpolatedPoints > 0 && pntDim < 1 + m_NDims + 4)
+    {
+      std::cout << "MetaContour: M_Read: InterpolatedPointDim has too few entries" << '\n';
+      return false;
+    }
+
     if (m_BinaryData)
     {
       int readSize = m_NInterpolatedPoints * pntDim * 4;
@@ -654,8 +663,6 @@ MetaContour::M_Read()
     else
     {
       auto * v = new float[pntDim];
-      // Ensure that there is enough space.
-      assert(pntDim >= 1 + m_NDims + 4);
 
       for (int j = 0; j < m_NInterpolatedPoints; j++)
       {

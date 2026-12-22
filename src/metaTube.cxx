@@ -617,15 +617,8 @@ MetaTube::M_Read()
 
   int     pntDim;
   char ** pntVal = nullptr;
-  char    pointDim[4096];
 
-  for (unsigned t = 0; t < this->m_PointDim.size(); t++)
-  {
-    pointDim[t] = this->m_PointDim[t];
-  }
-  pointDim[m_PointDim.size()] = '\0';
-
-  MET_StringToWordArray(pointDim, &pntDim, &pntVal);
+  MET_StringToWordArray(m_PointDim.c_str(), &pntDim, &pntVal);
 
   META_DEBUG_PRINT( "MetaTube: Parsing point dim" );
 
@@ -644,7 +637,7 @@ MetaTube::M_Read()
   }
   delete[] pntVal;
 
-  float v[100];
+  std::vector<float> v(static_cast<size_t>(pntDim));
 
   if (m_Event)
   {
@@ -712,6 +705,14 @@ MetaTube::M_Read()
   int posA1 = M_GetPosition("a1", positionUsed);
   int posA2 = M_GetPosition("a2", positionUsed);
   int posA3 = M_GetPosition("a3", positionUsed);
+
+  // z components are skipped below 3D, but x and y components are not.
+  if (m_NPoints > 0 && ((m_NDims < 1 && (posX >= 0 || posTx >= 0 || posV1x >= 0 || posV2x >= 0)) ||
+                        (m_NDims < 2 && (posY >= 0 || posTy >= 0 || posV1y >= 0 || posV2y >= 0))))
+  {
+    std::cout << "MetaTube: M_Read: PointDim has more dimensions than NDims" << '\n';
+    return false;
+  }
 
   if (m_BinaryData)
   {
@@ -1073,15 +1074,8 @@ MetaTube::M_Write()
 
   int     pntDim;
   char ** pntVal = nullptr;
-  char    pointDim[4096];
 
-  for (unsigned t = 0; t < this->m_PointDim.size(); t++)
-  {
-    pointDim[t] = this->m_PointDim[t];
-  }
-  pointDim[m_PointDim.size()] = '\0';
-
-  MET_StringToWordArray(pointDim, &pntDim, &pntVal);
+  MET_StringToWordArray(m_PointDim.c_str(), &pntDim, &pntVal);
 
   META_DEBUG_PRINT( "MetaTube: Parsing point dim" );
 
