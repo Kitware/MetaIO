@@ -182,6 +182,12 @@ MET_ReadPointValues(std::istream &       _fp,
                     int                  _valuesPerPoint,
                     std::vector<float> & _values);
 
+/** Read an ASCII number, which may be nan or inf as the writers print them.
+ *  Returns false if there is none. */
+METAIO_EXPORT
+bool
+MET_ReadTextValue(std::istream & _fp, double & _value);
+
 template <class T>
 void
 MET_StringToVector(const std::string & s, std::vector<T> & vec, const char separator = ',')
