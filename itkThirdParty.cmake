@@ -52,6 +52,6 @@ endmacro()
 #-----------------------------------------------------------------------------
 macro(ITK_THIRD_PARTY_SUBDIR upper lower)
   if(NOT ITK_USE_SYSTEM_${upper})
-    subdirs(${lower})
+    add_subdirectory(${lower})
   endif()
 endmacro()
