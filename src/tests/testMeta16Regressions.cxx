@@ -442,6 +442,11 @@ TestTransformParameters()
   transform.Parameters(3, first);
   transform.Parameters(2, second);
   Check(transform.NParameters() == 2 && transform.Parameters()[1] == 5, "Replace transform parameters");
+
+  MetaTransform transformRead;
+  Check(transform.Write("testMeta16_transform.tfm") && transformRead.Read("testMeta16_transform.tfm") &&
+          transformRead.NParameters() == 2 && transformRead.Parameters()[1] == 5,
+        "Write and read transform parameters");
 }
 
 } // namespace
