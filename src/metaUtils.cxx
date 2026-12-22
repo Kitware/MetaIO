@@ -1041,6 +1041,59 @@ MET_ReadPointValues(std::istream &       _fp,
 }
 
 bool
+MET_ReadTextValue(std::istream & _fp, double & _value)
+{
+  _fp >> std::ws;
+  int  c = _fp.peek();
+  bool negative = false;
+  if (c == '+' || c == '-')
+  {
+    negative = c == '-';
+    _fp.get();
+    c = _fp.peek();
+  }
+
+  if (c != EOF && isalpha(c))
+  {
+    // operator>> does not read these.
+    std::string word;
+    while (c != EOF && (isalnum(c) || c == '(' || c == ')') && word.size() < 32)
+    {
+      word += static_cast<char>(tolower(_fp.get()));
+      c = _fp.peek();
+    }
+    if (word.compare(0, 3, "nan") == 0)
+    {
+      _value = std::numeric_limits<double>::quiet_NaN();
+    }
+    else if (word == "inf" || word == "infinity")
+    {
+      _value = std::numeric_limits<double>::infinity();
+    }
+    else
+    {
+      _fp.setstate(std::ios::failbit);
+      return false;
+    }
+  }
+  else if (!(_fp >> _value))
+  {
+    // libc++ also fails for values that are too small to be normalized.
+    if (_value == 0 || fabs(_value) >= std::numeric_limits<double>::min())
+    {
+      return false;
+    }
+    _fp.clear(_fp.rdstate() & ~std::ios::failbit);
+  }
+
+  if (negative)
+  {
+    _value = -_value;
+  }
+  return true;
+}
+
+bool
 MET_GetFilePath(const std::string & _fName, std::string & _fPath)
 {
   auto const pos = _fName.find_last_of("/\\");
