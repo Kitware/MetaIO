@@ -31,7 +31,6 @@ IsBlank(int c)
 #include "metaUtils.h"
 
 #include <cassert>
-#include <cstddef>
 #include <limits>
 #include <cmath>
 
@@ -946,69 +945,34 @@ MET_PerformUncompression(const unsigned char * sourceCompressed,
 bool
 MET_StringToWordArray(const char * s, int * n, char *** val)
 {
-  ptrdiff_t l = strlen(s);
-
-  ptrdiff_t p = 0;
-  while (p < l && s[p] == ' ')
+  std::vector<std::string> words;
+  const char *             p = s;
+  while (true)
   {
-    p++;
+    while (*p == ' ')
+    {
+      ++p;
+    }
+    if (*p == '\0')
+    {
+      break;
+    }
+    const char * const start = p;
+    while (*p != ' ' && *p != '\0')
+    {
+      ++p;
+    }
+    const auto length = std::min(static_cast<size_t>(p - start), static_cast<size_t>(METAIO_MAX_WORD_SIZE - 1));
+    words.emplace_back(start, length);
   }
 
-  *n = 0;
-  ptrdiff_t pp = p;
-  bool      space = false;
-  while (pp < l)
+  *n = static_cast<int>(words.size());
+  *val = new char *[words.size()];
+  for (size_t i = 0; i < words.size(); i++)
   {
-    if (s[pp] == ' ' && !space)
-    {
-      (*n)++;
-      space = true;
-    }
-    else
-    {
-      space = false;
-    }
-    pp++;
-  }
-  pp = l - 1;
-  if (s[pp] == ' ')
-  {
-    while (pp >= 0 && s[pp] == ' ')
-    {
-      (*n)--;
-      pp--;
-    }
-  }
-  else
-  {
-    (*n)++;
-  }
-
-  *val = new char *[*n];
-
-  ptrdiff_t i;
-  for (i = 0; i < *n; i++)
-  {
-    if (p == l)
-    {
-      return false;
-    }
-
+    // Callers may append to a word up to METAIO_MAX_WORD_SIZE.
     (*val)[i] = new char[METAIO_MAX_WORD_SIZE];
-    while (p < l && s[p] == ' ')
-    {
-      p++;
-    }
-    ptrdiff_t j = 0;
-    while (p < l && s[p] != ' ')
-    {
-      if (j < METAIO_MAX_WORD_SIZE - 1)
-      {
-        (*val)[i][j++] = s[p];
-      }
-      p++;
-    }
-    (*val)[i][j] = '\0';
+    memcpy((*val)[i], words[i].c_str(), words[i].size() + 1);
   }
 
   return true;
