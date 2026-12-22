@@ -951,6 +951,37 @@ TestTruncatedScenes()
 }
 
 void
+TestSlicesInROI()
+{
+  // Slice number s holds the digit s.
+  for (int s = 1; s <= 9; ++s)
+  {
+    std::ofstream("testMeta16_step" + std::to_string(s) + ".raw", std::ios::binary) << std::string(12, static_cast<char>('0' + s));
+  }
+  const std::string header = "ObjectType = Image\nNDims = 3\nDimSize = 4 3 5\nElementType = MET_UCHAR\nElementDataFile = ";
+  const char * const fileName = "testMeta16_text.meta";
+  int                indexMin[3] = { 0, 0, 1 };
+  int                indexMax[3] = { 3, 2, 2 };
+  std::ofstream(fileName, std::ios::binary) << header << "testMeta16_step%d.raw 1 9 2\n";
+  MetaImage stepped;
+  Check(stepped.ReadROI(indexMin, indexMax, fileName) && stepped.ElementData(1) == '3' && stepped.ElementData(12) == '5',
+        "Read ROI with a slice step");
+
+  std::string list = header + "LIST\n";
+  for (int s = 1; s <= 3; ++s)
+  {
+    list += "testMeta16_step" + std::to_string(s) + ".raw\n";
+  }
+  std::ofstream(fileName, std::ios::binary) << list;
+  MetaImage listed;
+  Check(listed.ReadROI(indexMin, indexMax, fileName) && listed.ElementData(1) == '2' && listed.ElementData(12) == '3',
+        "Read ROI from a LIST");
+  indexMax[2] = 3;
+  MetaImage shortList;
+  Check(!shortList.ReadROI(indexMin, indexMax, fileName), "Reject ROI beyond the end of a LIST");
+}
+
+void
 RemoveFiles()
 {
   const std::string directory = "testMeta16_2%concentration";
@@ -964,6 +995,10 @@ RemoveFiles()
 #else
   rmdir(directory.c_str());
 #endif
+  for (int s = 1; s <= 9; ++s)
+  {
+    std::remove(("testMeta16_step" + std::to_string(s) + ".raw").c_str());
+  }
   for (const char * const name :
        { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw",
          "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha", "shortcompressed.mha",
@@ -995,6 +1030,7 @@ main(int, char *[])
   TestTruncatedText();
   TestTextPointValues();
   TestTruncatedScenes();
+  TestSlicesInROI();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
