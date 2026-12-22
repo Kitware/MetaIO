@@ -2421,7 +2421,7 @@ MetaImage::M_Read()
   mF = MET_GetFieldRecord("SequenceID", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < m_NDims; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       m_SequenceID[i] = static_cast<float>(mF->value[i]);
     }
@@ -2433,7 +2433,7 @@ MetaImage::M_Read()
   mF = MET_GetFieldRecord("ImagePosition", &m_Fields);
   if (mF && mF->defined)
   {
-    for (i = 0; i < m_NDims; i++)
+    for (i = 0; i < mF->length && i < m_NDims; i++)
     {
       m_Offset[i] = mF->value[i];
     }
@@ -2479,7 +2479,7 @@ MetaImage::M_Read()
       mF = MET_GetFieldRecord("ElementOrigin", &m_Fields);
       if (mF && mF->defined)
       {
-        for (i = 0; i < m_NDims; i++)
+        for (i = 0; i < mF->length && i < m_NDims; i++)
         {
           m_Offset[i] = mF->value[i];
         }
@@ -2500,7 +2500,7 @@ MetaImage::M_Read()
       mF = MET_GetFieldRecord("ElementOrigin", &m_Fields);
       if (mF && mF->defined)
       {
-        for (i = 0; i < m_NDims; i++)
+        for (i = 0; i < mF->length && i < m_NDims; i++)
         {
           m_ElementOrigin[i] = mF->value[i];
         }
@@ -2540,14 +2540,15 @@ MetaImage::M_Read()
   if (mF && mF->defined)
   {
     m_ElementSizeValid = true;
-    for (i = 0; i < m_NDims; i++)
+    const int sizeLength = std::min(mF->length, m_NDims);
+    for (i = 0; i < sizeLength; i++)
     {
       m_ElementSize[i] = mF->value[i];
     }
     mF = MET_GetFieldRecord("ElementSpacing", &m_Fields);
     if (!mF || !(mF->defined))
     {
-      for (i = 0; i < m_NDims; i++)
+      for (i = 0; i < sizeLength; i++)
       {
         m_ElementSpacing[i] = m_ElementSize[i];
       }

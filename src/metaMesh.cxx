@@ -527,7 +527,7 @@ MetaMesh::M_Read()
     {
       auto * pnt = new MeshPoint(m_NDims);
 
-      float v[10];
+      float v[11]; // point id and up to 10 coordinates
       for (int k = 0; k < m_NDims + 1; k++)
       {
         *m_ReadStream >> v[k];
