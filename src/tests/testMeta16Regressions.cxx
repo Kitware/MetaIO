@@ -198,6 +198,11 @@ TestMalformedHeaders()
       "ElementDataFile = LOCAL\n" },
     { "CompressedDataSize larger than the file",
       prefix + "CompressedData = True\nCompressedDataSize = 1000000000000000\nElementDataFile = LOCAL\n" },
+    { "String conversion in slice pattern", prefix + "ElementDataFile = %s%s%s 1 4 1\n" },
+    { "Two conversions in slice pattern", prefix + "ElementDataFile = %d%d 1 4 1\n" },
+    { "Huge width in slice pattern", prefix + "ElementDataFile = %999999999d 1 4 1\n" },
+    { "Zero slice step", prefix + "ElementDataFile = %03d 1 4 0\n" },
+    { "Negative slice step", prefix + "ElementDataFile = %03d 1 4 -1\n" },
     { "Negative CompressedDataSize",
       prefix + "CompressedData = True\nCompressedDataSize = -425\nElementDataFile = LOCAL\n" },
   };
@@ -211,6 +216,40 @@ TestMalformedHeaders()
     }
     MetaImage image;
     Check(!image.Read(fileName), std::string("Reject malformed header: ") + testCase.name);
+
+    for (const unsigned int subSampling : { 1u, 2u })
+    {
+      MetaImage roi;
+      int       indexMin[3] = { 0, 0, 0 };
+      int       indexMax[3] = { 3, 3, 0 };
+      Check(!roi.ReadROI(indexMin, indexMax, fileName, true, nullptr, subSampling),
+            std::string("Reject malformed header in ROI: ") + testCase.name);
+    }
+  }
+
+  // Two slices, written as slice001.raw and slice002.raw.
+  MetaImage * written = NewRampImage();
+  Check(written->Write("testMeta16_slices.mhd", "testMeta16_slice%03d.raw"), "Write slices");
+  delete written;
+  for (const char * const range : { "", " 1", " 1 2", " 1 2 1", " 1 9 1" })
+  {
+    for (const char * const conversion : { "%03d", "%.3d", "%03ld" })
+    {
+      const char * const fileName = "testMeta16_slicerange.mhd";
+      {
+        std::ofstream out(fileName, std::ios::binary);
+        out << "ObjectType = Image\nNDims = 3\nDimSize = 4 3 2\nElementType = MET_UCHAR\n"
+            << "ElementDataFile = testMeta16_slice" << conversion << ".raw" << range << '\n';
+      }
+      MetaImage image;
+      Check(image.Read(fileName) && IsRamp(image), std::string("Read slice pattern ") + conversion + range);
+
+      MetaImage roi;
+      int       indexMin[3] = { 0, 0, 0 };
+      int       indexMax[3] = { 3, 2, 1 };
+      Check(roi.ReadROI(indexMin, indexMax, fileName) && IsRamp(roi),
+            std::string("Read ROI with slice pattern ") + conversion + range);
+    }
   }
 
   int     nWords = 0;
@@ -615,6 +654,38 @@ TestImpossibleImageSizes()
 }
 
 void
+TestSliceRanges()
+{
+  // TestMalformedHeaders wrote these slice files, so only the range can be rejected.
+  const std::string slices = "ObjectType = Image\nNDims = 3\nDimSize = 4 3 2\nElementType = MET_UCHAR\n"
+                             "ElementDataFile = testMeta16_slice%03d.raw ";
+  for (const char * const range : { "1 1 1", "2 1 1", "2 1", "1 2 2", "1 2 0", "2 2 -1", "1e300", "2147483647", "1 1e300 1" })
+  {
+    MetaImage image;
+    Check(!ReadText(image, slices + range + '\n'), std::string("Reject slice range ") + range);
+  }
+
+  // Slice numbers near the limits of int must not wrap around.
+  const char * const farSlices[] = { "testMeta16_far0.raw", "testMeta16_far2000000000.raw", "testMeta16_far-294967296.raw" };
+  for (const char * const farSlice : farSlices)
+  {
+    std::ofstream(farSlice, std::ios::binary) << std::string(12, 'f');
+  }
+  for (const char * const range : { "0 0 2000000000", "2000000000 0 2000000000" })
+  {
+    const char * const fileName = "testMeta16_far.mhd";
+    std::ofstream(fileName, std::ios::binary)
+      << "ObjectType = Image\nNDims = 3\nDimSize = 4 3 2\nElementType = MET_UCHAR\n"
+      << "ElementDataFile = testMeta16_far%d.raw " << range << '\n';
+    MetaImage roi;
+    int       indexMin[3] = { 0, 0, 0 };
+    int       indexMax[3] = { 3, 2, 1 };
+    const bool ok = roi.ReadROI(indexMin, indexMax, fileName);
+    Check(ok == (range[0] == '0') && (!ok || roi.ElementData(23) == 'f'), std::string("Read ROI with slice range ") + range);
+  }
+}
+
+void
 TestTransformParameters()
 {
   const double  first[3] = { 1, 2, 3 };
@@ -646,6 +717,7 @@ main(int, char *[])
   TestPointElementTypes();
   TestMeshAndContourCounts();
   TestImpossibleImageSizes();
+  TestSliceRanges();
   TestTransformParameters();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
