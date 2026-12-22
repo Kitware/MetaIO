@@ -759,6 +759,20 @@ TestTransformParameters()
     }
   }
 
+  // Earlier versions had no ElementType, and stored the first byte only.
+  const std::string binaryHeader = "ObjectType = Transform\nNDims = 3\nBinaryData = True\nBinaryDataByteOrderMSB = False\n";
+  std::string       oldValues(24, '\x55');
+  oldValues[0] = 1;
+  oldValues[8] = 0;
+  oldValues[16] = -3;
+  MetaTransform oldRead;
+  Check(ReadText(oldRead, binaryHeader + "NParameters = 3\nParameters = \n" + oldValues + '\n') && oldRead.NParameters() == 3 &&
+          oldRead.Parameters()[0] == 1 && oldRead.Parameters()[1] == 0 && oldRead.Parameters()[2] == -3,
+        "Read binary transform of an earlier version");
+  MetaTransform otherType;
+  Check(!ReadText(otherType, binaryHeader + "ElementType = MET_FLOAT\nNParameters = 3\nParameters = \n" + oldValues + '\n'),
+        "Reject binary transform with another ElementType");
+
   MetaTransform negativeOrder;
   Check(!ReadText(negativeOrder, "ObjectType = Transform\nNDims = 3\nOrder = -1\nNParameters = 2\nParameters = \n1 2\n"),
         "Reject transform with a negative Order");

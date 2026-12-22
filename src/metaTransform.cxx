@@ -129,6 +129,10 @@ MetaTransform::M_SetupReadFields()
   m_Fields.push_back(mF);
 
   mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "ElementType", MET_STRING, false);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
   MET_InitReadField(mF, "NParameters", MET_INT, true);
   m_Fields.push_back(mF);
 
@@ -289,6 +293,15 @@ MetaTransform::M_SetupWriteFields()
   {
     mF = new MET_FieldRecordType;
     MET_InitWriteField(mF, "GridRegionIndex", MET_DOUBLE_ARRAY, static_cast<size_t>(m_NDims), gridRegionIndex);
+    m_Fields.push_back(mF);
+  }
+
+  if (m_BinaryData)
+  {
+    // Files without this field store only one byte of each parameter.
+    const char elementType[] = "MET_DOUBLE";
+    mF = new MET_FieldRecordType;
+    MET_InitWriteField(mF, "ElementType", MET_STRING, strlen(elementType), elementType);
     m_Fields.push_back(mF);
   }
 
@@ -488,6 +501,25 @@ MetaTransform::M_Read()
   }
   transformOrder = static_cast<unsigned int>(order);
 
+  // Earlier versions wrote each parameter as a signed char, followed by 7 unused bytes.
+  bool oneByte = false;
+  if (m_BinaryData)
+  {
+    mF = MET_GetFieldRecord("ElementType", &m_Fields);
+    oneByte = !mF->defined;
+    if (mF->defined && strcmp(reinterpret_cast<char *>(mF->value), "MET_DOUBLE") != 0)
+    {
+      std::cout << "MetaTransform: M_Read: ElementType must be MET_DOUBLE" << '\n';
+      return false;
+    }
+    if (oneByte)
+    {
+      std::cerr << "MetaTransform: M_Read: this file was written by an earlier version, which stored only "
+                   "whole numbers from -128 to 127 correctly"
+                << '\n';
+    }
+  }
+
   // Collect the values first, so that memory use depends on the data and not on NParameters.
   std::vector<double> values;
   for (int k = 0; k < nParameters; k++)
@@ -496,8 +528,17 @@ MetaTransform::M_Read()
     bool   complete;
     if (m_BinaryData)
     {
-      complete = static_cast<bool>(m_ReadStream->read(reinterpret_cast<char *>(&value), sizeof(value)));
-      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
+      char bytes[sizeof(value)] = {};
+      complete = static_cast<bool>(m_ReadStream->read(bytes, sizeof(bytes)));
+      if (oneByte)
+      {
+        value = static_cast<signed char>(bytes[0]);
+      }
+      else
+      {
+        memcpy(&value, bytes, sizeof(value));
+        MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
+      }
     }
     else
     {
