@@ -454,6 +454,11 @@ TestPointDimColumns()
                   "ObjectType = Contour\nNDims = 3\nClosed = 0\nControlPointDim = id x\nNControlPoints = 1\nControlPoints = \n1 2\n"
                   "Interpolation = MET_NO_INTERPOLATION\n"),
         "Reject contour with too few point columns");
+
+  // Text that is not a number sets failbit but not eofbit; this must not hang.
+  MetaBlob garbage;
+  ReadText(garbage, "ObjectType = Blob\nNDims = 3\nElementType = MET_FLOAT\nPointDim = x y z\nNPoints = 1\nPoints = \n?? ?? ??\n");
+  Check(garbage.GetPoints().size() == 1, "Unparsable point text does not hang");
 }
 
 void

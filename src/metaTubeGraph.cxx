@@ -454,7 +454,7 @@ MetaTubeGraph::M_Read()
 
 
     char c = ' ';
-    while ((c != '\n') && (!m_ReadStream->eof()))
+    while ((c != '\n') && m_ReadStream->good())
     {
       c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
     }

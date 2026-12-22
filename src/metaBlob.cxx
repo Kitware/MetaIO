@@ -356,7 +356,7 @@ MetaBlob::M_Read()
     if (m_NPoints > 0)
     {
       char c = ' ';
-      while ((c != '\n') && (!m_ReadStream->eof()))
+      while ((c != '\n') && m_ReadStream->good())
       {
         c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognized characters
       }
