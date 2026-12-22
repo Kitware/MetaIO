@@ -396,15 +396,8 @@ MetaDTITube::M_Read()
 
   int     pntDim;
   char ** pntVal = nullptr;
-  char    pointDim[255];
 
-  for (unsigned t = 0; t < m_PointDim.size(); t++)
-  {
-    pointDim[t] = m_PointDim[t];
-  }
-  pointDim[m_PointDim.size()] = '\0';
-
-  MET_StringToWordArray(pointDim, &pntDim, &pntVal);
+  MET_StringToWordArray(m_PointDim.c_str(), &pntDim, &pntVal);
 
   META_DEBUG_PRINT( "MetaDTITube: Parsing point dim" );
 

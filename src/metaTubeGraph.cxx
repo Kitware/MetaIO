@@ -288,7 +288,7 @@ MetaTubeGraph::M_Read()
   mF = MET_GetFieldRecord("PointDim", &m_Fields);
   if (mF->defined)
   {
-    strcpy(m_PointDim, reinterpret_cast<char *>(mF->value));
+    MET_CopyString(m_PointDim, reinterpret_cast<char *>(mF->value));
   }
 
 
