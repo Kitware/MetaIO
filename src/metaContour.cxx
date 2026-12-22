@@ -545,22 +545,38 @@ MetaContour::M_Read()
     }
   }
 
-  // Read the interpolated point
+  // Read the interpolated point. The writer leaves this field out if there is no
+  // interpolation, so do not search past the first lines of a following object.
+  m_ReadStream->clear();
+  std::streampos start = m_ReadStream->tellg();
   this->ClearFields();
   mF = new MET_FieldRecordType;
-  MET_InitReadField(mF, "Interpolation", MET_STRING, true);
+  MET_InitReadField(mF, "Interpolation", MET_STRING, false);
   mF->terminateRead = true;
   m_Fields.push_back(mF);
-  MET_Read(*m_ReadStream, &m_Fields, '=', false, false);
+  MET_Read(*m_ReadStream, &m_Fields, '=', true, false);
 
   mF = MET_GetFieldRecord("Interpolation", &m_Fields);
   if (mF && mF->defined)
   {
     MET_StringToInterpolationType(reinterpret_cast<char *>(mF->value), &m_InterpolationType);
   }
+  else
+  {
+    m_ReadStream->clear();
+    m_ReadStream->seekg(start);
+  }
 
-  // Only read points if explicit interpolation
-  if (m_InterpolationType == MET_EXPLICIT_INTERPOLATION)
+  // Only read points if explicit interpolation. The writer leaves them out if there are none.
+  bool hasPoints = m_InterpolationType == MET_EXPLICIT_INTERPOLATION;
+  if (hasPoints)
+  {
+    start = m_ReadStream->tellg();
+    hasPoints = MET_ReadType(*m_ReadStream).empty();
+    m_ReadStream->clear();
+    m_ReadStream->seekg(start);
+  }
+  if (hasPoints)
   {
     this->ClearFields();
     mF = new MET_FieldRecordType;

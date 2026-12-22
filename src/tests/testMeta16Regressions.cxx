@@ -37,6 +37,7 @@
 #include <metaLandmark.h>
 #include <metaLine.h>
 #include <metaMesh.h>
+#include <metaScene.h>
 #include <metaSurface.h>
 #include <metaTransform.h>
 #include <metaTube.h>
@@ -950,6 +951,57 @@ TestTextPointValues()
 }
 
 void
+TestTruncatedScenes()
+{
+  const std::string blob = "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 1\nPoints = \n";
+  const std::string scene = "ObjectType = Scene\nNDims = 2\nNObjects = ";
+  MetaScene         complete;
+  Check(ReadText(complete, scene + "2\n" + blob + "1 2 3 4 5 6 \n" + blob + "1 2 3 4 5 6 \n") &&
+          complete.GetObjectList()->size() == 2,
+        "Read complete scene");
+  MetaScene truncated;
+  Check(!ReadText(truncated, scene + "2\n" + blob + "1 2 3 4 5 6 \n" + blob + "1 2 3 4 5\n"), "Reject truncated scene");
+  MetaScene missing;
+  Check(!ReadText(missing, scene + "2000000000\n" + blob + "1 2 3 4 5 6 \n"), "Reject scene with missing objects");
+  MetaScene unknown;
+  Check(!ReadText(unknown, scene + "3\n" + blob + "1 2 3 4 5 6 \nObjectType = Unknown\nNDims = 2\n" + blob + "1 2 3 4 5 6 \n") &&
+          unknown.GetObjectList()->size() == 1,
+        "Reject scene with an unknown object type");
+
+  const std::string fem = "1\nObjectType = FEMObject\nNDims = 2\nElementDataFile = LOCAL\n";
+  const std::string node = "<Node>\n0\n2 3 4\n";
+  MetaScene         withoutLastEnd;
+  Check(ReadText(withoutLastEnd, scene + fem + node + "<END>\n<END>\n<END>\n") && withoutLastEnd.GetObjectList()->size() == 1,
+        "Read FEM object without the last <END>");
+  const std::string sections = node + "<END>\n<END>\n<END>\n";
+  for (const char * const load : { "<LoadEdge>\n0\n0\n0\n1\n2\n5 6\n", "<LoadNode>\n0\n0\n0\n2 5 6", "<LoadBC>\n0\n0\n0\n1 5\n" })
+  {
+    MetaScene endsWithLoad;
+    Check(ReadText(endsWithLoad, scene + fem + sections + load), std::string("Read FEM object that ends with ") + load);
+  }
+  for (const char * const cut : { "<Node>\n", "<Node>\n1\n", "<Node>\n1\n2 3", "<Node" })
+  {
+    MetaScene truncatedNode;
+    Check(!ReadText(truncatedNode, scene + fem + node + cut), std::string("Reject FEM object that ends with ") + cut);
+  }
+
+  // Contours without interpolated points are followed directly by the next object.
+  MetaScene written(2);
+  for (int i = 0; i < 3; ++i)
+  {
+    auto * contour = new MetaContour(2);
+    contour->Interpolation(i == 1 ? MET_EXPLICIT_INTERPOLATION : MET_NO_INTERPOLATION);
+    contour->ID(i + 1);
+    contour->GetControlPoints().push_back(new ContourControlPnt(2));
+    written.AddObject(contour);
+  }
+  MetaScene read;
+  Check(written.Write("testMeta16_text.meta") && read.Read("testMeta16_text.meta") && read.GetObjectList()->size() == 3 &&
+          read.GetObjectList()->back()->ID() == 3,
+        "Read scene of contours without interpolated points");
+}
+
+void
 TestSlicesInROI()
 {
   // Slice number s holds the digit s.
@@ -1168,6 +1220,7 @@ main(int, char *[])
   TestTransformParameters();
   TestTruncatedText();
   TestTextPointValues();
+  TestTruncatedScenes();
   TestSlicesInROI();
   TestTextImageROI();
   TestImageValues();
