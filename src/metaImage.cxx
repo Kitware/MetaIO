@@ -13,6 +13,7 @@
 
 #include <algorithm> // for std::min & std::max
 #include <cstring> // for memcpy
+#include <limits>
 
 #if defined(__BORLANDC__) && (__BORLANDC__ >= 0x0580)
 #  include <mem.h>
@@ -2392,6 +2393,12 @@ MetaImage::M_Read()
     return false;
   }
 
+  if (m_NDims < 1)
+  {
+    std::cerr << "MetaImage: M_Read: NDims must be positive" << '\n';
+    return false;
+  }
+
   META_DEBUG_PRINT( "MetaImage: M_Read: Parsing Header" );
   MET_FieldRecordType * mF;
 
@@ -2399,8 +2406,18 @@ MetaImage::M_Read()
   mF = MET_GetFieldRecord("DimSize", &m_Fields);
   if (mF && mF->defined)
   {
+    if (mF->length < m_NDims)
+    {
+      std::cerr << "MetaImage: M_Read: DimSize has fewer than NDims values" << '\n';
+      return false;
+    }
     for (i = 0; i < m_NDims; i++)
     {
+      if (!(mF->value[i] >= 0 && mF->value[i] <= std::numeric_limits<int>::max()))
+      {
+        std::cerr << "MetaImage: M_Read: DimSize is out of range" << '\n';
+        return false;
+      }
       m_DimSize[i] = static_cast<int>(mF->value[i]);
     }
   }
@@ -2532,6 +2549,11 @@ MetaImage::M_Read()
   mF = MET_GetFieldRecord("ElementNumberOfChannels", &m_Fields);
   if (mF && mF->defined)
   {
+    if (!(mF->value[0] >= 1 && mF->value[0] <= std::numeric_limits<int>::max()))
+    {
+      std::cerr << "MetaImage: M_Read: ElementNumberOfChannels is out of range" << '\n';
+      return false;
+    }
     m_ElementNumberOfChannels = static_cast<int>(mF->value[0]);
   }
 

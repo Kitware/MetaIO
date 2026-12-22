@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include <cstring>
+#include <limits>
 #if defined(__BORLANDC__) && (__BORLANDC__ >= 0x0580)
 #  include <mem.h>
 #endif
@@ -1517,6 +1518,11 @@ MetaObject::M_Read()
   mF = MET_GetFieldRecord("NDims", &m_Fields);
   if (mF && mF->defined)
   {
+    if (!(mF->value[0] >= 0 && mF->value[0] <= std::numeric_limits<int>::max()))
+    {
+      std::cerr << "MetaObject: Read: NDims is out of range" << '\n';
+      return false;
+    }
     m_NDims = static_cast<int>(mF->value[0]);
   }
   if (m_NDims > 0)

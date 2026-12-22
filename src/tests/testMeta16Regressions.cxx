@@ -162,6 +162,8 @@ void
 TestMalformedHeaders()
 {
   const std::string prefix = "ObjectType = Image\nNDims = 2\nDimSize = 4 4\nElementType = MET_UCHAR\n";
+  // Enough data for a valid header, so that only the header can be rejected.
+  const std::string pixels(64, 'p');
   const struct
   {
     const char * name;
@@ -175,6 +177,13 @@ TestMalformedHeaders()
       "ObjectType = Image\nNDims = 4096\nTransformMatrix = 1 0 0 1\nDimSize = 4 4\nElementType = MET_UCHAR\n"
       "ElementDataFile = LOCAL\n" },
     { "Empty LIST lines", prefix + "ElementDataFile = LIST\n\n\n\n" },
+    { "Zero NDims", "ObjectType = Image\nNDims = 0\nDimSize = 4 4\nElementType = MET_UCHAR\nElementDataFile = %03d 1 4 1\n" },
+    { "Negative NDims", "ObjectType = Image\nNDims = 2\nDimSize = 4 4\nNDims = -2\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n" + pixels },
+    { "Negative DimSize",
+      "ObjectType = Image\nNDims = 2\nDimSize = -4 -4\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n" + pixels },
+    { "DimSize shorter than a redefined NDims",
+      "ObjectType = Image\nNDims = 1\nDimSize = 4\nNDims = 3\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n" + pixels },
+    { "Zero ElementNumberOfChannels", prefix + "ElementNumberOfChannels = 0\nElementDataFile = LOCAL\n" + pixels },
     { "Negative CompressedDataSize",
       prefix + "CompressedData = True\nCompressedDataSize = -425\nElementDataFile = LOCAL\n" },
   };
