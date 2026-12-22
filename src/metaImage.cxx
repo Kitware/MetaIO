@@ -3018,6 +3018,19 @@ MetaImage::ReadROIStream(int *           _indexMin,
 
   if (_readElements)
   {
+    // Subsampling scales the region, except across slices in separate files.
+    const bool sliceFiles =
+      "LIST" == m_ElementDataFileName.substr(0, 4) || m_ElementDataFileName.find('%') != std::string::npos;
+    for (int d = 0; d < m_NDims; d++)
+    {
+      const std::streamoff scale = sliceFiles && d == m_NDims - 1 ? 1 : subSamplingFactor;
+      if (_indexMin[d] < 0 || _indexMax[d] < _indexMin[d] || _indexMax[d] * scale >= m_DimSize[d])
+      {
+        std::cerr << "MetaImage: ReadROI: the region is not inside the image" << '\n';
+        return false;
+      }
+    }
+
     try
     {
       if (!InitializeEssential(m_NDims,
@@ -3463,9 +3476,42 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
 
     delete[] currentIndex;
   }
+  else if (!m_BinaryData)
+  {
+    // ASCII values have no fixed size, so read them in order and keep those in the region.
+    const int        step = static_cast<int>(subSamplingFactor);
+    std::vector<int> index(static_cast<size_t>(m_NDims), 0);
+    std::streamoff   kept = 0;
+    while (kept < _dataQuantity)
+    {
+      bool inRegion = true;
+      for (int d = 0; d < m_NDims; d++)
+      {
+        inRegion = inRegion && index[d] >= _indexMin[d] && index[d] <= _indexMax[d] &&
+                   (index[d] - _indexMin[d]) % step == 0;
+      }
+      for (int c = 0; c < m_ElementNumberOfChannels; c++)
+      {
+        double value;
+        if (!MET_ReadASCIIValues(*_fstream, 1, &value))
+        {
+          return false;
+        }
+        if (inRegion)
+        {
+          MET_DoubleToValue(value, m_ElementType, _data, kept * m_ElementNumberOfChannels + c);
+        }
+      }
+      kept += inRegion ? 1 : 0;
+
+      for (int d = 0; d < m_NDims && ++index[d] == m_DimSize[d]; d++)
+      {
+        index[d] = 0;
+      }
+    }
+  }
   else // if not compressed
   {
-    double tf = 0;
     MET_SizeOfType(m_ElementType, &elementSize);
 
     char * data = static_cast<char *>(_data);
@@ -3507,63 +3553,38 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
       // Read a line
       if (subSamplingFactor > 1)
       {
-        if (!m_BinaryData) // Not binary data
+        char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
+
+        _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
+        if (_fstream->gcount() != elementsToRead * elementNumberOfBytes)
         {
-          for (i = 0; i < elementsToRead; i += subSamplingFactor)
-          {
-            *_fstream >> tf;
-            MET_DoubleToValue(tf, m_ElementType, _data, i);
-
-            for (unsigned int j = 0; j < subSamplingFactor; j++)
-            {
-              _fstream->get();
-            }
-          }
-        }
-        else // Binary data
-        {
-          char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
-
-          _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
-
-          for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
-               p += (subSamplingFactor * elementNumberOfBytes))
-          {
-            for (int s = 0; s < elementNumberOfBytes; s++)
-            {
-              *data = subdata[p + s];
-              gc++;
-              data++;
-            }
-          }
+          std::cerr << "MetaImage: M_ReadElementsROI: data not read completely" << '\n';
           delete[] subdata;
+          delete[] currentIndex;
+          return false;
         }
+
+        for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
+             p += (subSamplingFactor * elementNumberOfBytes))
+        {
+          for (int s = 0; s < elementNumberOfBytes; s++)
+          {
+            *data = subdata[p + s];
+            gc++;
+            data++;
+          }
+        }
+        delete[] subdata;
       }
       else
       {
-        if (!m_BinaryData) // Not binary data
+        if (!M_ReadElementData(_fstream, data, elementsToRead))
         {
-          // anyone using ROI reading of ASCII??
-          // does this work? what about incrementing data?
-          // what about data sizes and random access of file?
-          std::streamoff blockSize = elementsToRead * m_ElementNumberOfChannels * elementSize;
-          if (!M_ReadElementData(_fstream, data, static_cast<size_t>(blockSize)))
-          {
-            delete[] currentIndex;
-            return false;
-          }
-          gc += blockSize;
+          delete[] currentIndex;
+          return false;
         }
-        else // binary data
-        {
-          if (!M_ReadElementData(_fstream, data, elementsToRead))
-          {
-            delete[] currentIndex;
-            return false;
-          }
-          gc += elementsToRead * elementNumberOfBytes;
-          data += elementsToRead * elementNumberOfBytes;
-        }
+        gc += elementsToRead * elementNumberOfBytes;
+        data += elementsToRead * elementNumberOfBytes;
       }
 
       // I don't think this check is really needed -BCL

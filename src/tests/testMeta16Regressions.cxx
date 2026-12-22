@@ -9,6 +9,7 @@
 #include <new>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #if defined(__SANITIZE_ADDRESS__)
 #  define METAIO_TEST_ASAN
@@ -938,6 +939,87 @@ TestTruncatedASCII()
 }
 
 void
+TestASCIIImageROI()
+{
+  // Two channels per pixel, 4x3 pixels; every value has a different width.
+  std::string  text = "ObjectType = Image\nNDims = 2\nDimSize = 4 3\nBinaryData = False\nElementNumberOfChannels = 2\n"
+                      "ElementType = MET_FLOAT\nElementDataFile = LOCAL\n";
+  const size_t header = text.size();
+  for (int i = 0; i < 24; ++i)
+  {
+    text += std::to_string(i * i) + (i % 8 == 7 ? "\n" : " ");
+  }
+  const char * const fileName = "testMeta16_text.meta";
+  std::ofstream(fileName, std::ios::binary) << text;
+
+  const struct
+  {
+    int          indexMin[2];
+    int          indexMax[2];
+    unsigned int subSampling;
+  } regions[] = { { { 0, 0 }, { 3, 2 }, 1 }, { { 0, 0 }, { 0, 0 }, 1 }, { { 1, 1 }, { 2, 2 }, 1 },
+                  { { 0, 1 }, { 3, 1 }, 1 }, { { 0, 0 }, { 1, 1 }, 2 } };
+  for (const auto & region : regions)
+  {
+    int       indexMin[2] = { region.indexMin[0], region.indexMin[1] };
+    int       indexMax[2] = { region.indexMax[0], region.indexMax[1] };
+    // The caller's buffer holds the region and nothing more.
+    const int          pixels = (indexMax[0] - indexMin[0] + 1) * (indexMax[1] - indexMin[1] + 1);
+    std::vector<float> buffer(static_cast<size_t>(2 * pixels));
+    MetaImage          roi;
+    bool               ok = roi.ReadROI(indexMin, indexMax, fileName, true, buffer.data(), region.subSampling);
+    size_t    element = 0;
+    const int step = static_cast<int>(region.subSampling);
+    for (int y = region.indexMin[1]; y <= region.indexMax[1]; ++y)
+    {
+      for (int x = region.indexMin[0]; x <= region.indexMax[0]; ++x)
+      {
+        for (int c = 0; ok && c < 2; ++c)
+        {
+          const int value = (y * step * 4 + x * step) * 2 + c;
+          ok = buffer[element++] == static_cast<float>(value * value);
+        }
+      }
+    }
+    Check(ok, "Read ROI of ASCII image from " + std::to_string(region.indexMin[0]) + ',' + std::to_string(region.indexMin[1]));
+  }
+
+  std::ofstream("testMeta16_ascii.meta", std::ios::binary)
+    << "ObjectType = Image\nNDims = 2\nDimSize = 4 4\nBinaryData = True\nElementType = MET_UCHAR\nElementDataFile = LOCAL\n123";
+  int       subMin[2] = { 0, 0 };
+  int       subMax[2] = { 1, 1 };
+  MetaImage subsampled;
+  Check(!subsampled.ReadROI(subMin, subMax, "testMeta16_ascii.meta", true, nullptr, 2),
+        "Reject subsampled ROI of truncated binary image");
+
+  for (const char * const data : { "LOCAL\n0123456789abcdef", "testMeta16_roi%d.raw 1 7 2\n", "LIST\ntestMeta16_roi1.raw\n" })
+  {
+    std::ofstream("testMeta16_ascii.meta", std::ios::binary)
+      << "ObjectType = Image\nNDims = 3\nDimSize = 2 2 1\nElementType = MET_UCHAR\nElementDataFile = " << data;
+    int       largeMin[3] = { 0, 0, 0 };
+    int       largeMax[3] = { 1, 1, 3 };
+    MetaImage large;
+    Check(!large.ReadROI(largeMin, largeMax, "testMeta16_ascii.meta"), std::string("Reject ROI larger than the image: ") + data);
+  }
+
+  int       outsideMin[2] = { 0, 0 };
+  int       outsideMax[2] = { 4, 2 };
+  MetaImage outside;
+  Check(!outside.ReadROI(outsideMin, outsideMax, fileName), "Reject ROI outside the ASCII image");
+  int       emptyMax[2] = { 3, 2 };
+  MetaImage empty;
+  std::ofstream("testMeta16_ascii.meta", std::ios::binary) << "ObjectType = Image\nNDims = 2\nDimSize = 0 0\nBinaryData = False\n"
+                                                              "ElementType = MET_FLOAT\nElementDataFile = LOCAL\n1 2 3 4\n";
+  Check(!empty.ReadROI(outsideMin, emptyMax, "testMeta16_ascii.meta"), "Reject ROI of an empty ASCII image");
+
+  std::ofstream(fileName, std::ios::binary) << text.substr(0, header + 10);
+  int       indexMin[2] = { 0, 0 };
+  int       indexMax[2] = { 3, 2 };
+  MetaImage truncated;
+  Check(!truncated.ReadROI(indexMin, indexMax, fileName), "Reject ROI of truncated ASCII image");
+}
+
+void
 RemoveFiles()
 {
   const std::string directory = "testMeta16_2%concentration";
@@ -982,6 +1064,7 @@ main(int, char *[])
   TestShortCompressedData();
   TestTransformParameters();
   TestTruncatedASCII();
+  TestASCIIImageROI();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
