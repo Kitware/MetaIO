@@ -694,6 +694,50 @@ TestSliceRanges()
 }
 
 void
+TestSlicesInROI()
+{
+  // A 2x2x4 image with one file per slice; each slice holds its own number.
+  std::string list;
+  for (int slice = 0; slice < 4; ++slice)
+  {
+    const std::string name = "testMeta16_roi" + std::to_string(2 * slice + 1) + ".raw";
+    std::ofstream(name, std::ios::binary) << std::string(4, static_cast<char>(slice));
+    list += name + '\n';
+  }
+  const std::string shortList = list.substr(0, list.size() / 4 * 3);
+  const std::string header = "ObjectType = Image\nNDims = 3\nDimSize = 2 2 4\nElementType = MET_UCHAR\nElementDataFile = ";
+  const struct
+  {
+    const char * name;
+    std::string  dataFile;
+    int          files;
+  } cases[] = { { "stepped pattern", "testMeta16_roi%d.raw 1 7 2\n", 4 },
+                { "list", "LIST\n" + list, 4 },
+                { "short list", "LIST\n" + shortList, 3 } };
+
+  for (const auto & testCase : cases)
+  {
+    const char * const fileName = "testMeta16_roi.mhd";
+    std::ofstream(fileName, std::ios::binary) << header << testCase.dataFile;
+    for (int first = 0; first < 4; ++first)
+    {
+      for (int last = first; last < 4; ++last)
+      {
+        MetaImage roi;
+        int       indexMin[3] = { 0, 0, first };
+        int       indexMax[3] = { 1, 1, last };
+        bool      ok = roi.ReadROI(indexMin, indexMax, fileName) == (last < testCase.files);
+        for (int i = 0; ok && last < testCase.files && i < 4 * (last - first + 1); ++i)
+        {
+          ok = roi.ElementData(i) == first + i / 4;
+        }
+        Check(ok, std::string("Read ROI of ") + testCase.name + ", slices " + std::to_string(first) + " to " + std::to_string(last));
+      }
+    }
+  }
+}
+
+void
 TestShortCompressedData()
 {
   // The compressed data is complete, but holds fewer pixels than DimSize asks for.
@@ -757,7 +801,8 @@ RemoveFiles()
   rmdir(directory.c_str());
 #endif
   for (const char * const name :
-       { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw",
+       { "utf8.mha", "malformed.mha", "slices.mhd", "slice001.raw", "slice002.raw", "slicerange.mhd", "far.mhd", "far0.raw", "roi.mhd", "roi1.raw",
+         "roi3.raw", "roi5.raw", "roi7.raw",
          "far2000000000.raw", "far-294967296.raw", "longstrings.mha", "longform.meta", "longpointdim.tre", "longkey.mha", "shortcompressed.mha",
          "text.meta", "points.meta", "tube.meta", "graph.meta", "transform.tfm" })
   {
@@ -782,6 +827,7 @@ main(int, char *[])
   TestMeshAndContourCounts();
   TestImpossibleImageSizes();
   TestSliceRanges();
+  TestSlicesInROI();
   TestShortCompressedData();
   TestTransformParameters();
   RemoveFiles();
