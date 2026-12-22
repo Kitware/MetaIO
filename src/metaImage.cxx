@@ -3081,55 +3081,58 @@ MetaImage::ReadROIStream(int *           _indexMin,
       for (i = minV; i <= maxV; i += 1)
       {
         _stream->getline(s, 1024);
-        if (!_stream->eof())
+        if (_stream->eof())
         {
-          MET_StringStripEnd(s);
-          if (usePath && !FileIsFullPath(s))
-          {
-            fName = pathName + s;
-          }
-          else
-          {
-            fName = s;
-          }
-
-          openReadStream(*readStreamTemp, fName);
-          if (!readStreamTemp->is_open())
-          {
-            std::cerr << "MetaImage: Read: cannot open slice" << '\n';
-            delete readStreamTemp;
-            return false;
-          }
-
-          // read only one slice
-          int * indexMin = new int[m_NDims];
-          int * indexMax = new int[m_NDims];
-          quantity = 1;
-          for (int k = 0; k < m_NDims - 1; k++)
-          {
-            quantity *= _indexMax[k] - _indexMin[k] + 1;
-            indexMin[k] = _indexMin[k];
-            indexMax[k] = _indexMax[k];
-          }
-          indexMin[m_NDims - 1] = 0;
-          indexMax[m_NDims - 1] = 0;
-
-          if (!M_ReadElementsROI(readStreamTemp,
-                                 &((static_cast<char *>(m_ElementData))[cnt * quantity * elementSize]),
-                                 quantity,
-                                 indexMin,
-                                 indexMax,
-                                 subSamplingFactor,
-                                 m_SubQuantity[m_NDims - 1]))
-          {
-            readStreamTemp->close();
-            delete readStreamTemp;
-            return false;
-          }
-
-          cnt++;
-          readStreamTemp->close();
+          std::cerr << "MetaImage: ReadROI: LIST does not name enough files" << '\n';
+          delete readStreamTemp;
+          return false;
         }
+        MET_StringStripEnd(s);
+        if (usePath && !FileIsFullPath(s))
+        {
+          fName = pathName + s;
+        }
+        else
+        {
+          fName = s;
+        }
+
+        openReadStream(*readStreamTemp, fName);
+        if (!readStreamTemp->is_open())
+        {
+          std::cerr << "MetaImage: Read: cannot open slice" << '\n';
+          delete readStreamTemp;
+          return false;
+        }
+
+        // read only one slice
+        std::vector<int> indexMin(static_cast<size_t>(m_NDims));
+        std::vector<int> indexMax(static_cast<size_t>(m_NDims));
+        quantity = 1;
+        for (int k = 0; k < m_NDims - 1; k++)
+        {
+          quantity *= _indexMax[k] - _indexMin[k] + 1;
+          indexMin[k] = _indexMin[k];
+          indexMax[k] = _indexMax[k];
+        }
+        indexMin[m_NDims - 1] = 0;
+        indexMax[m_NDims - 1] = 0;
+
+        if (!M_ReadElementsROI(readStreamTemp,
+                               &((static_cast<char *>(m_ElementData))[cnt * quantity * elementSize]),
+                               quantity,
+                               indexMin.data(),
+                               indexMax.data(),
+                               subSamplingFactor,
+                               m_SubQuantity[m_NDims - 1]))
+        {
+          readStreamTemp->close();
+          delete readStreamTemp;
+          return false;
+        }
+
+        cnt++;
+        readStreamTemp->close();
       }
       delete readStreamTemp;
     }
@@ -3150,7 +3153,7 @@ MetaImage::ReadROIStream(int *           _indexMin,
       }
 
       // Uses the _indexMin and _indexMax
-      minV += _indexMin[m_NDims - 1];
+      minV += _indexMin[m_NDims - 1] * stepV;
       const std::streamoff numberOfSlices = static_cast<std::streamoff>(_indexMax[m_NDims - 1]) - _indexMin[m_NDims - 1] + 1;
       if (minV < std::numeric_limits<int>::min() ||
           minV + (numberOfSlices - 1) * stepV > std::numeric_limits<int>::max())
