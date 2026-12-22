@@ -734,6 +734,26 @@ TestTransformParameters()
   Check(transform.Write("testMeta16_transform.tfm") && transformRead.Read("testMeta16_transform.tfm") &&
           transformRead.NParameters() == 2 && transformRead.Parameters()[1] == 5,
         "Write and read transform parameters");
+
+  const double values[3] = { 1.5, -300, 1e100 };
+  transform.Parameters(3, values);
+  transform.BinaryData(true);
+  MetaTransform binaryRead;
+  Check(transform.Write("testMeta16_transform.tfm") && binaryRead.Read("testMeta16_transform.tfm") &&
+          binaryRead.NParameters() == 3 && binaryRead.Parameters()[0] == 1.5 && binaryRead.Parameters()[1] == -300 &&
+          binaryRead.Parameters()[2] == 1e100,
+        "Write and read binary transform parameters");
+
+  for (const char * const count : { "3", "2000000000", "4000000000", "-1" })
+  {
+    for (const char * const binary : { "False", "True" })
+    {
+      MetaTransform truncated;
+      Check(!ReadText(truncated, std::string("ObjectType = Transform\nNDims = 3\nBinaryData = ") + binary +
+                                   "\nNParameters = " + count + "\nParameters = \n1 2\n"),
+            std::string("Reject transform with NParameters = ") + count + ", BinaryData = " + binary);
+    }
+  }
 }
 
 template <typename TObject>
