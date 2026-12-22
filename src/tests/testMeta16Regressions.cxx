@@ -37,6 +37,7 @@
 #include <metaLandmark.h>
 #include <metaLine.h>
 #include <metaMesh.h>
+#include <metaScene.h>
 #include <metaSurface.h>
 #include <metaTransform.h>
 #include <metaTube.h>
@@ -950,6 +951,40 @@ TestTextPointValues()
 }
 
 void
+TestTruncatedScenes()
+{
+  const std::string blob = "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 1\nPoints = \n";
+  const std::string scene = "ObjectType = Scene\nNDims = 2\nNObjects = ";
+  MetaScene         complete;
+  Check(ReadText(complete, scene + "2\n" + blob + "1 2 3 4 5 6 \n" + blob + "1 2 3 4 5 6 \n") &&
+          complete.GetObjectList()->size() == 2,
+        "Read complete scene");
+  MetaScene truncated;
+  Check(!ReadText(truncated, scene + "2\n" + blob + "1 2 3 4 5 6 \n" + blob + "1 2 3 4 5\n"), "Reject truncated scene");
+  MetaScene missing;
+  Check(!ReadText(missing, scene + "2000000000\n" + blob + "1 2 3 4 5 6 \n"), "Reject scene with missing objects");
+  MetaScene unknown;
+  Check(ReadText(unknown, scene + "2000000000\n" + blob + "1 2 3 4 5 6 \nObjectType = Unknown\nNDims = 2\n") &&
+          unknown.GetObjectList()->size() == 1,
+        "Stop at an unknown object type");
+
+  // Contours without interpolated points are followed directly by the next object.
+  MetaScene written(2);
+  for (int i = 0; i < 3; ++i)
+  {
+    auto * contour = new MetaContour(2);
+    contour->Interpolation(i == 1 ? MET_EXPLICIT_INTERPOLATION : MET_NO_INTERPOLATION);
+    contour->ID(i + 1);
+    contour->GetControlPoints().push_back(new ContourControlPnt(2));
+    written.AddObject(contour);
+  }
+  MetaScene read;
+  Check(written.Write("testMeta16_text.meta") && read.Read("testMeta16_text.meta") && read.GetObjectList()->size() == 3 &&
+          read.GetObjectList()->back()->ID() == 3,
+        "Read scene of contours without interpolated points");
+}
+
+void
 TestSlicesInROI()
 {
   // Slice number s holds the digit s.
@@ -1168,6 +1203,7 @@ main(int, char *[])
   TestTransformParameters();
   TestTruncatedText();
   TestTextPointValues();
+  TestTruncatedScenes();
   TestSlicesInROI();
   TestTextImageROI();
   TestImageValues();
