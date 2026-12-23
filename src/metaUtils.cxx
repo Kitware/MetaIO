@@ -1041,8 +1041,9 @@ MET_ReadPointValues(std::istream &       _fp,
 }
 
 bool
-MET_ReadTextValue(std::istream & _fp, double & _value)
+MET_ReadTextValue(std::istream & _fp, double & _value, MET_ValueEnumType _type)
 {
+  _value = 0; // operator>> leaves it unchanged at the end of the file
   _fp >> std::ws;
   int  c = _fp.peek();
   bool negative = false;
@@ -1051,22 +1052,29 @@ MET_ReadTextValue(std::istream & _fp, double & _value)
     negative = c == '-';
     _fp.get();
     c = _fp.peek();
+    if (c == EOF || !(isalnum(c) || c == '.'))
+    {
+      _fp.setstate(std::ios::failbit);
+      return false;
+    }
   }
 
   if (c != EOF && isalpha(c))
   {
-    // operator>> does not read these.
+    // operator>> does not read these, and integers cannot store them.
+    const bool isFloat = _type == MET_FLOAT || _type == MET_DOUBLE || _type == MET_FLOAT_ARRAY ||
+                         _type == MET_DOUBLE_ARRAY || _type == MET_FLOAT_MATRIX;
     std::string word;
     while (c != EOF && (isalnum(c) || c == '(' || c == ')') && word.size() < 32)
     {
       word += static_cast<char>(tolower(_fp.get()));
       c = _fp.peek();
     }
-    if (word.compare(0, 3, "nan") == 0)
+    if (isFloat && word.compare(0, 3, "nan") == 0)
     {
       _value = std::numeric_limits<double>::quiet_NaN();
     }
-    else if (word == "inf" || word == "infinity")
+    else if (isFloat && (word == "inf" || word == "infinity"))
     {
       _value = std::numeric_limits<double>::infinity();
     }

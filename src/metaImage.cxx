@@ -62,6 +62,20 @@ namespace METAIO_NAMESPACE
 {
 #endif
 
+// Strings and unknown types have no size to compute offsets from.
+static bool
+CanReadElementType(MET_ValueEnumType type)
+{
+  int elementSize;
+  MET_SizeOfType(type, &elementSize);
+  if (type == MET_STRING || elementSize == 0)
+  {
+    std::cerr << "MetaImage: Read: ElementType must be numeric" << '\n';
+    return false;
+  }
+  return true;
+}
+
 // The slice file name pattern comes from the header and is used as a printf
 // format with one int argument, so allow at most one integer conversion.
 // Length modifiers are dropped because the argument is always int.
@@ -1413,6 +1427,11 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
 
   if (_readElements)
   {
+    if (!CanReadElementType(m_ElementType))
+    {
+      return false;
+    }
+
     try
     {
       if (!InitializeEssential(m_NDims,
@@ -1483,7 +1502,7 @@ MetaImage::ReadStream(int _nDims, METAIO_STREAM::ifstream * _stream, bool _readE
       for (std::streamoff fileIndex = 0; fileIndex < totalFiles && !_stream->eof(); fileIndex++)
       {
         std::getline(*_stream, s);
-        if (!_stream->eof())
+        if (!_stream->fail())
         {
           MET_StringStripEnd(&s[0]);
           s.resize(strlen(s.c_str()));
@@ -3013,6 +3032,30 @@ MetaImage::ReadROIStream(int *           _indexMin,
 
   if (_readElements)
   {
+    if (!CanReadElementType(m_ElementType))
+    {
+      return false;
+    }
+
+    if (subSamplingFactor == 0)
+    {
+      std::cerr << "MetaImage: ReadROI: the subsampling factor must be positive" << '\n';
+      return false;
+    }
+
+    // Subsampling scales the region, except across slices in separate files.
+    const bool isList = "LIST" == m_ElementDataFileName.substr(0, 4);
+    const bool isPattern = !isList && m_ElementDataFileName.find('%') != std::string::npos;
+    for (int d = 0; d < m_NDims; d++)
+    {
+      const std::streamoff scale = (isList || isPattern) && d == m_NDims - 1 ? 1 : subSamplingFactor;
+      if (_indexMin[d] < 0 || _indexMax[d] < _indexMin[d] || _indexMax[d] * scale >= m_DimSize[d])
+      {
+        std::cerr << "MetaImage: ReadROI: the region is not inside the image" << '\n';
+        return false;
+      }
+    }
+
     try
     {
       if (!InitializeEssential(m_NDims,
@@ -3051,7 +3094,7 @@ MetaImage::ReadROIStream(int *           _indexMin,
         return false;
       }
     }
-    else if ("LIST" == m_ElementDataFileName.substr(0, 4))
+    else if (isList)
     {
       int     nWrds;
       char ** wrds;
@@ -3081,7 +3124,7 @@ MetaImage::ReadROIStream(int *           _indexMin,
       for (i = minV; i <= maxV; i += 1)
       {
         _stream->getline(s, 1024);
-        if (_stream->eof())
+        if (_stream->fail())
         {
           std::cerr << "MetaImage: ReadROI: LIST does not name enough files" << '\n';
           delete readStreamTemp;
@@ -3136,7 +3179,7 @@ MetaImage::ReadROIStream(int *           _indexMin,
       }
       delete readStreamTemp;
     }
-    else if (m_ElementDataFileName.find('%') != std::string::npos)
+    else if (isPattern)
     {
       int typeSize;
       MET_SizeOfType(m_ElementType, &typeSize);
@@ -3186,8 +3229,8 @@ MetaImage::ReadROIStream(int *           _indexMin,
         }
 
         // read only one slice
-        int * indexMin = new int[m_NDims];
-        int * indexMax = new int[m_NDims];
+        std::vector<int> indexMin(static_cast<size_t>(m_NDims));
+        std::vector<int> indexMax(static_cast<size_t>(m_NDims));
         quantity = 1;
         for (int k = 0; k < m_NDims - 1; k++)
         {
@@ -3201,20 +3244,15 @@ MetaImage::ReadROIStream(int *           _indexMin,
         if (!M_ReadElementsROI(readStreamTemp,
                                &((static_cast<char *>(m_ElementData))[cnt * quantity * elementSize]),
                                quantity,
-                               indexMin,
-                               indexMax,
+                               indexMin.data(),
+                               indexMax.data(),
                                subSamplingFactor,
                                m_SubQuantity[m_NDims - 1]))
         {
-          delete[] indexMin;
-          delete[] indexMax;
           readStreamTemp->close();
           delete readStreamTemp;
           return false;
         }
-
-        delete[] indexMin;
-        delete[] indexMax;
 
         readStreamTemp->close();
       }
@@ -3470,12 +3508,12 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
       for (int channel = 0; channel < m_ElementNumberOfChannels; channel++)
       {
         double tf = 0;
-        if (!MET_ReadTextValue(*_fstream, tf))
+        // Without a separator, the value may have been cut off. Read rejects it too.
+        if (!MET_ReadTextValue(*_fstream, tf, m_ElementType) || _fstream->get() == EOF)
         {
           std::cerr << "MetaImage: M_ReadElementsROI: data not read completely" << '\n';
           return false;
         }
-        _fstream->get();
         if (inside)
         {
           MET_DoubleToValue(tf, m_ElementType, _data, kept * m_ElementNumberOfChannels + channel);
@@ -3533,6 +3571,13 @@ MetaImage::M_ReadElementsROI(METAIO_STREAM::ifstream * _fstream,
         char * subdata = new char[static_cast<size_t>(elementsToRead * elementNumberOfBytes)];
 
         _fstream->read(subdata, size_t(elementsToRead * elementNumberOfBytes));
+        if (_fstream->gcount() != elementsToRead * elementNumberOfBytes)
+        {
+          std::cerr << "MetaImage: M_ReadElementsROI: data not read completely" << '\n';
+          delete[] subdata;
+          delete[] currentIndex;
+          return false;
+        }
 
         for (std::streamoff p = 0; p < elementsToRead * elementNumberOfBytes;
              p += (subSamplingFactor * elementNumberOfBytes))
@@ -3617,7 +3662,7 @@ MetaImage::M_ReadElementData(METAIO_STREAM::ifstream * _fstream, void * _data, s
 
     for (std::streamoff i = 0; i < _dataQuantity; i++)
     {
-      if (!MET_ReadTextValue(*_fstream, tf))
+      if (!MET_ReadTextValue(*_fstream, tf, m_ElementType))
       {
         std::cerr << "MetaImage: M_ReadElementsData: data not read completely" << '\n';
         return false;

@@ -182,11 +182,12 @@ MET_ReadPointValues(std::istream &       _fp,
                     int                  _valuesPerPoint,
                     std::vector<float> & _values);
 
-/** Read an ASCII number, which may be nan or inf as the writers print them.
+/** Read an ASCII number to store as _type. It may be nan or inf, as the writers
+ *  print them, if _type is a floating-point type.
  *  Returns false if there is none. */
 METAIO_EXPORT
 bool
-MET_ReadTextValue(std::istream & _fp, double & _value);
+MET_ReadTextValue(std::istream & _fp, double & _value, MET_ValueEnumType _type = MET_DOUBLE);
 
 template <class T>
 void
