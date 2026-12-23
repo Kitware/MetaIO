@@ -140,10 +140,38 @@ MetaGaussian::M_Read()
 {
   META_DEBUG_PRINT( "MetaGaussian: M_Read: Loading Header" );
 
+  // The fields can be in any order, so read up to the ObjectType of the next object of a scene.
+  // First read this object's own ObjectType.
+  const std::streampos  start = m_ReadStream->tellg();
+  MET_FieldRecordType * objectType = MET_GetFieldRecord("ObjectType", &m_Fields);
+  objectType->terminateRead = true;
+  MET_Read(*m_ReadStream, &m_Fields, '=', false, false);
+  if (!objectType->defined)
+  {
+    m_ReadStream->clear();
+    m_ReadStream->seekg(start);
+  }
+  const std::string objectTypeName =
+    objectType->defined ? reinterpret_cast<char *>(objectType->value) : m_ObjectTypeName;
+  objectType->defined = false;
+
   if (!MetaObject::M_Read())
   {
     std::cout << "MetaGaussian: M_Read: Error parsing file" << '\n';
     return false;
+  }
+  MET_CopyString(m_ObjectTypeName, objectTypeName.c_str());
+
+  if (objectType->defined)
+  {
+    // Go back to the start of the next object's line.
+    m_ReadStream->clear();
+    std::streamoff position = static_cast<std::streamoff>(m_ReadStream->tellg()) - 2;
+    m_ReadStream->seekg(position);
+    while (position > 0 && m_ReadStream->peek() != '\n')
+    {
+      m_ReadStream->seekg(--position);
+    }
   }
 
   META_DEBUG_PRINT( "MetaGaussian: M_Read: Parsing Header" );

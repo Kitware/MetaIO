@@ -299,6 +299,11 @@ MetaLandmark::M_Read()
   if (!m_BinaryData && m_NPoints > 0)
   {
     pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims + 4);
+    if (*std::max_element(posDim.begin(), posDim.begin() + m_NDims) >= pntDim)
+    {
+      std::cout << "MetaLandmark: M_Read: PointDim does not match the data" << '\n';
+      return false;
+    }
   }
 
   std::vector<float> v(static_cast<size_t>(std::max(pntDim, m_NDims + 4)));
@@ -357,10 +362,13 @@ MetaLandmark::M_Read()
     }
 
 
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 

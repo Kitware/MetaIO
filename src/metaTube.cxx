@@ -636,6 +636,13 @@ MetaTube::M_Read()
   {
     m_Event->StartReading(static_cast<unsigned int>(m_NPoints));
   }
+  const auto fail = [this] {
+    if (m_Event)
+    {
+      m_Event->StopReading();
+    }
+    return false;
+  };
 
   int posId = M_GetPosition("id", positionUsed);
   int posX = M_GetPosition("x", positionUsed);
@@ -704,7 +711,7 @@ MetaTube::M_Read()
                         (m_NDims < 2 && (posY >= 0 || posTy >= 0 || posV1y >= 0 || posV2y >= 0))))
   {
     std::cout << "MetaTube: M_Read: PointDim has more dimensions than NDims" << '\n';
-    return false;
+    return fail();
   }
 
   if (m_BinaryData)
@@ -713,7 +720,7 @@ MetaTube::M_Read()
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values))
     {
       std::cout << "MetaTube: M_Read: data not read completely" << '\n';
-      return false;
+      return fail();
     }
 
     for (int j = 0; j < m_NPoints; j++)
@@ -724,7 +731,7 @@ MetaTube::M_Read()
 
       if (posId >= 0)
       {
-        pnt->m_ID = static_cast<int>(values[pntPos + posId]);
+        pnt->m_ID = MET_DoubleToInt(values[pntPos + posId]);
       }
       if (posX >= 0)
       {
@@ -886,14 +893,14 @@ MetaTube::M_Read()
       if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
         std::cout << "MetaTube: M_Read: data not read completely" << '\n';
-        return false;
+        return fail();
       }
 
       auto * pnt = new TubePnt(m_NDims);
 
       if (posId >= 0)
       {
-        pnt->m_ID = static_cast<int>(v[posId]);
+        pnt->m_ID = MET_DoubleToInt(v[posId]);
       }
       if (posX >= 0)
       {

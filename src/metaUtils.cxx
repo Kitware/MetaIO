@@ -1185,6 +1185,18 @@ MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values)
 }
 
 int
+MET_DoubleToInt(double _value)
+{
+  if (std::isnan(_value))
+  {
+    return 0;
+  }
+  const double lowest = std::numeric_limits<int>::min();
+  const double highest = std::numeric_limits<int>::max();
+  return static_cast<int>(std::min(std::max(_value, lowest), highest));
+}
+
+int
 MET_GetTextColumns(std::istream & _fp, int _named, int _written)
 {
   if (_named <= _written)
