@@ -1,6 +1,7 @@
-// Regression tests for UTF-8 field values, '%' in directory names, and
-// malformed headers.
+// Regression tests for UTF-8 field values, '%' in directory names, malformed
+// headers, and image regions.
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -758,6 +759,16 @@ TestSlicesInROI()
   MetaImage listed;
   Check(listed.ReadROI(indexMin, indexMax, fileName) && listed.ElementData(1) == '2' && listed.ElementData(12) == '3',
         "Read ROI from a LIST");
+  // The last name does not need a newline.
+  std::ofstream(fileName, std::ios::binary) << "ObjectType = Image\nNDims = 3\nDimSize = 4 3 2\nElementType = MET_UCHAR\n"
+                                               "ElementDataFile = LIST\ntestMeta16_step1.raw\ntestMeta16_step2.raw";
+  int       endMin[3] = { 0, 0, 0 };
+  int       endMax[3] = { 3, 2, 1 };
+  MetaImage listEnd;
+  Check(listEnd.ReadROI(endMin, endMax, fileName) && listEnd.ElementData(23) == '2', "Read ROI from a LIST without a final newline");
+  MetaImage listEndRead;
+  Check(listEndRead.Read(fileName) && listEndRead.ElementData(23) == '2', "Read a LIST without a final newline");
+  std::ofstream(fileName, std::ios::binary) << list;
   indexMax[2] = 3;
   MetaImage shortList;
   Check(!shortList.ReadROI(indexMin, indexMax, fileName), "Reject ROI beyond the end of a LIST");
@@ -797,11 +808,100 @@ TestTextImageROI()
         "Read subsampled ASCII ROI");
 
   // More values than pixels must not be written past the buffer.
+  MetaImage extraWhole; // ReadROI does not free the data of an earlier Read
   MetaImage extra;
   int       wholeMin[2] = { 0, 0 };
   int       wholeMax[2] = { 3, 3 };
-  Check(ReadText(extra, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
+  Check(ReadText(extraWhole, complete + Repeat("7 ", 500)) && extra.ReadROI(wholeMin, wholeMax, fileName) && extra.ElementData(31) == 133,
         "Read ASCII ROI with extra values");
+
+  // The last value, 133, is cut off.
+  std::ofstream(fileName, std::ios::binary) << complete.substr(0, complete.size() - 2);
+  MetaImage cut;
+  Check(!cut.ReadROI(wholeMin, wholeMax, fileName), "Reject ROI of ASCII image that ends inside a value");
+  std::ofstream(fileName, std::ios::binary) << complete;
+  int       reversedMin[2] = { 2, 0 };
+  int       reversedMax[2] = { 1, 3 };
+  MetaImage reversed;
+  Check(!reversed.ReadROI(reversedMin, reversedMax, fileName), "Reject ROI that ends before it starts");
+
+  int       outsideMax[2] = { 4, 3 };
+  MetaImage outside;
+  Check(!outside.ReadROI(wholeMin, outsideMax, fileName), "Reject ROI outside the ASCII image");
+  int       negativeMin[2] = { -1, 0 };
+  MetaImage negative;
+  Check(!negative.ReadROI(negativeMin, wholeMax, fileName), "Reject ROI with a negative index");
+  int       unsampledMin[2] = { 0, 0 };
+  int       unsampledMax[2] = { 3, 3 };
+  MetaImage unsampled;
+  Check(!unsampled.ReadROI(unsampledMin, unsampledMax, fileName, true, nullptr, 0), "Reject a subsampling factor of 0");
+  MetaImage sampledOutside;
+  Check(!sampledOutside.ReadROI(wholeMin, wholeMax, fileName, true, nullptr, 2), "Reject subsampled ROI outside the image");
+
+  const std::string header = "ObjectType = Image\nElementType = MET_UCHAR\n";
+  std::ofstream(fileName, std::ios::binary) << header << "NDims = 2\nBinaryData = False\nDimSize = 0 0\nElementDataFile = LOCAL\n1 2\n";
+  MetaImage empty;
+  Check(!empty.ReadROI(wholeMin, wholeMax, fileName), "Reject ROI of an empty ASCII image");
+
+  std::ofstream(fileName, std::ios::binary) << header << "NDims = 2\nBinaryData = True\nDimSize = 4 4\nElementDataFile = LOCAL\n123";
+  // ReadROI scales the indices it is given, so sampledMax cannot be used again.
+  int       truncatedMin[2] = { 0, 0 };
+  int       truncatedMax[2] = { 1, 1 };
+  MetaImage sampledTruncated;
+  Check(!sampledTruncated.ReadROI(truncatedMin, truncatedMax, fileName, true, nullptr, 2),
+        "Reject subsampled ROI of truncated binary image");
+
+  for (const char * const data : { "LOCAL\n0123456789abcdef", "testMeta16_step%d.raw 1 7 2\n", "LIST\ntestMeta16_step1.raw\n" })
+  {
+    std::ofstream(fileName, std::ios::binary) << header << "NDims = 3\nBinaryData = True\nDimSize = 2 2 1\nElementDataFile = " << data;
+    int       largeMin[3] = { 0, 0, 0 };
+    int       largeMax[3] = { 1, 1, 3 };
+    MetaImage large;
+    Check(!large.ReadROI(largeMin, largeMax, fileName), std::string("Reject ROI larger than the image: ") + data);
+  }
+}
+
+void
+TestImageValues()
+{
+  const std::string image = "ObjectType = Image\nNDims = 1\nDimSize = 2\nElementType = ";
+  const std::string local = "\nBinaryData = False\nElementDataFile = LOCAL\n";
+  int               indexMin[1] = { 0 };
+  int               indexMax[1] = { 1 };
+  for (const char * const value : { "nan", "-inf" })
+  {
+    const std::string values = local + "1 " + value + " \n";
+    MetaImage         integerImage;
+    MetaImage         integerROI;
+    Check(!ReadText(integerImage, image + "MET_SHORT" + values) && !integerROI.ReadROI(indexMin, indexMax, "testMeta16_text.meta"),
+          std::string("Reject integer image with ") + value);
+    MetaImage floatImage;
+    MetaImage floatROI;
+    Check(ReadText(floatImage, image + "MET_FLOAT" + values) && !std::isfinite(floatImage.ElementData(1)) &&
+            floatROI.ReadROI(indexMin, indexMax, "testMeta16_text.meta") && !std::isfinite(floatROI.ElementData(1)),
+          std::string("Read image with ") + value);
+  }
+
+  // A value too small to be normalized is read, but must not stand in for a missing one.
+  MetaImage tiny;
+  Check(ReadText(tiny, image + "MET_DOUBLE" + local + "1 1e-310 \n") && tiny.ElementData(1) > 0, "Read image with a tiny value");
+  MetaImage truncated;
+  Check(!ReadText(truncated, image + "MET_DOUBLE" + local + "1e-310\n"), "Reject truncated ASCII image");
+  for (const char * const sign : { "+-5", "- 5", "-" })
+  {
+    MetaImage badSign;
+    Check(!ReadText(badSign, image + "MET_SHORT" + local + "1 " + sign + " \n"), std::string("Reject the value ") + sign);
+  }
+
+  for (const char * const type : { "MET_STRING", "MET_NONE", "MET_OTHER", "MET_UNKNOWN" })
+  {
+    MetaImage typedImage;
+    Check(!ReadText(typedImage, image + type + local + "123456789 123456789 \n"), std::string("Reject image of ") + type);
+    MetaImage typedHeader;
+    Check(typedHeader.Read("testMeta16_text.meta", false) && typedHeader.DimSize(0) == 2, std::string("Read header of image of ") + type);
+    MetaImage typedROI;
+    Check(!typedROI.ReadROI(indexMin, indexMax, "testMeta16_text.meta"), std::string("Reject ROI of ") + type);
+  }
 }
 
 void
@@ -852,6 +952,7 @@ main(int, char *[])
   TestTransformParameters();
   TestSlicesInROI();
   TestTextImageROI();
+  TestImageValues();
   RemoveFiles();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
