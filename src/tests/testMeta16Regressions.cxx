@@ -576,6 +576,40 @@ TestPointElementTypes()
           "Tube graph" + suffix);
   }
 
+  // float cannot represent this id.
+  for (const auto elementType : { MET_INT, MET_DOUBLE })
+  {
+    MetaTubeGraph graph(3);
+    graph.BinaryData(true);
+    graph.ElementType(elementType);
+    graph.GetPoints().push_back(new TubeGraphPnt(3));
+    graph.GetPoints().back()->m_GraphNode = 16777217;
+    MetaTubeGraph graphRead;
+    Check(graph.Write("testMeta16_graph.meta") && graphRead.Read("testMeta16_graph.meta") &&
+            graphRead.GetPoints().size() == 1 && graphRead.GetPoints().front()->m_GraphNode == 16777217,
+          std::string("Large tube graph id stored as ") + MET_ValueTypeName[elementType]);
+  }
+
+  for (const bool msb : { false, true })
+  {
+    const std::string suffix = msb ? " big-endian tube graph" : " little-endian tube graph";
+    MetaTubeGraph     graph;
+    Check(ReadText(graph,
+                   std::string("ObjectType = TubeGraph\nNDims = 3\nBinaryData = True\nBinaryDataByteOrderMSB = ") +
+                     (msb ? "True" : "False") + "\nPointDim = Node r p\nNPoints = 2\nPoints = \n" +
+                     ToBytes<float>({ 1, 2.5F, 3, 4, 5.5F, 6 }, msb) + "\n") &&
+            graph.GetPoints().size() == 2 && graph.GetPoints().front()->m_R == 2.5F &&
+            graph.GetPoints().back()->m_GraphNode == 4,
+          "Read" + suffix);
+    graph.PointDim("Node r p txx txy txz tyx tyy tyz tzx tzy tzz");
+    graph.BinaryData(true);
+    MetaTubeGraph graphRead;
+    Check(graph.Write("testMeta16_graph.meta") && graphRead.Read("testMeta16_graph.meta") &&
+            graphRead.BinaryDataByteOrderMSB() == msb && graphRead.GetPoints().size() == 2 &&
+            graphRead.GetPoints().back()->m_R == 5.5F,
+          "Rewrite" + suffix);
+  }
+
   // MetaTube has no ElementType setter, so build the file by hand.
   MetaTube     doubleTube;
   Check(ReadText(doubleTube,
