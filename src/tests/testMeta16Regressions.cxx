@@ -1,6 +1,7 @@
 // Regression tests for UTF-8 field values, '%' in directory names, malformed
 // headers, and image regions.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <iostream>
 #include <new>
 #include <string>
+#include <vector>
 
 #if defined(__SANITIZE_ADDRESS__)
 #  define METAIO_TEST_ASAN
@@ -494,6 +496,25 @@ TestFixedSizeMembers()
         "Reject FEM node with too many coordinates");
 }
 
+// The bytes of the values in the given order, whatever the order of this system is.
+template <typename TValue>
+std::string
+ToBytes(const std::vector<TValue> & values, bool msb)
+{
+  std::string bytes;
+  for (const TValue value : values)
+  {
+    char element[sizeof(TValue)];
+    memcpy(element, &value, sizeof(value));
+    if (msb != MET_SystemByteOrderMSB())
+    {
+      std::reverse(element, element + sizeof(value));
+    }
+    bytes.append(element, sizeof(value));
+  }
+  return bytes;
+}
+
 // Write two binary points as the given element type and read them back.
 template <typename TObject, typename TPoint>
 bool
@@ -529,7 +550,7 @@ RoundTripPoints(MET_ValueEnumType elementType)
 void
 TestPointElementTypes()
 {
-  for (const auto elementType : { MET_FLOAT, MET_DOUBLE, MET_SHORT, MET_UCHAR, MET_FLOAT_ARRAY, MET_FLOAT_MATRIX })
+  for (const auto elementType : { MET_FLOAT, MET_DOUBLE, MET_SHORT, MET_UCHAR, MET_INT, MET_FLOAT_ARRAY, MET_FLOAT_MATRIX })
   {
     const std::string suffix = std::string(" points stored as ") + MET_ValueTypeName[elementType];
     Check(RoundTripPoints<MetaLine, LinePnt>(elementType), "Line" + suffix);
@@ -556,12 +577,11 @@ TestPointElementTypes()
   }
 
   // MetaTube has no ElementType setter, so build the file by hand.
-  const double doubles[6] = { 1, 2, 3, 11, 12, 13 };
   MetaTube     doubleTube;
   Check(ReadText(doubleTube,
                  "ObjectType = Tube\nNDims = 3\nBinaryData = True\nPointDim = x y z\nElementType = MET_DOUBLE\n"
                  "NPoints = 2\nPoints = \n" +
-                   std::string(reinterpret_cast<const char *>(doubles), sizeof(doubles)) + "\n") &&
+                   ToBytes<double>({ 1, 2, 3, 11, 12, 13 }, false) + "\n") &&
           doubleTube.GetPoints().size() == 2 && doubleTube.GetPoints().back()->m_X[2] == 13,
         "Tube points stored as MET_DOUBLE");
   doubleTube.BinaryData(true);
