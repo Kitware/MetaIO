@@ -992,8 +992,10 @@ MET_ReadPointValues(std::istream &       _fp,
 {
   _values.clear();
 
+  // MET_SizeOfType returns false for the array types, which are stored like their elements.
   int elementSize;
-  if (!MET_SizeOfType(_type, &elementSize) || elementSize <= 0)
+  MET_SizeOfType(_type, &elementSize);
+  if (_type == MET_STRING || elementSize <= 0)
   {
     std::cerr << "MET_ReadPointValues: unsupported element type" << '\n';
     return false;

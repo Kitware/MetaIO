@@ -171,7 +171,7 @@ bool
 MET_StringToWordArray(const char * s, int * n, char *** val);
 
 /** Read nPoints * valuesPerPoint binary values stored as _type, converted to
- *  float. Returns false if the type is not a scalar number, the counts are
+ *  float. Returns false if the type is not a number, the counts are
  *  negative, or the stream ends early. Memory use is bounded by the data
  *  actually present, not by the requested count. */
 METAIO_EXPORT

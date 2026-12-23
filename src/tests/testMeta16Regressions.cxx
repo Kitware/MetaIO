@@ -529,7 +529,7 @@ RoundTripPoints(MET_ValueEnumType elementType)
 void
 TestPointElementTypes()
 {
-  for (const auto elementType : { MET_FLOAT, MET_DOUBLE, MET_SHORT, MET_UCHAR })
+  for (const auto elementType : { MET_FLOAT, MET_DOUBLE, MET_SHORT, MET_UCHAR, MET_FLOAT_ARRAY, MET_FLOAT_MATRIX })
   {
     const std::string suffix = std::string(" points stored as ") + MET_ValueTypeName[elementType];
     Check(RoundTripPoints<MetaLine, LinePnt>(elementType), "Line" + suffix);
