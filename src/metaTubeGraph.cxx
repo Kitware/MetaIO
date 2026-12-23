@@ -11,6 +11,7 @@
 ============================================================================*/
 #include "metaTubeGraph.h"
 
+#include <algorithm>
 #ifdef _MSC_VER
 #  pragma warning(disable : 4702)
 #endif
@@ -366,6 +367,11 @@ MetaTubeGraph::M_Read()
   {
     posTx = -1;
   }
+  if (std::max({ posGraphNode, posR, posP }) >= pntDim)
+  {
+    std::cout << "MetaTubeGraph: M_Read: PointDim does not match the data" << '\n';
+    return false;
+  }
 
   std::vector<float> v(static_cast<size_t>(pntDim));
 
@@ -373,6 +379,13 @@ MetaTubeGraph::M_Read()
   {
     m_Event->StartReading(static_cast<unsigned int>(m_NPoints));
   }
+  const auto fail = [this] {
+    if (m_Event)
+    {
+      m_Event->StopReading();
+    }
+    return false;
+  };
 
   if (m_BinaryData)
   {
@@ -381,7 +394,7 @@ MetaTubeGraph::M_Read()
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values, m_BinaryDataByteOrderMSB))
     {
       std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
-      return false;
+      return fail();
     }
 
     for (j = 0; j < static_cast<unsigned int>(m_NPoints); j++)
@@ -391,7 +404,7 @@ MetaTubeGraph::M_Read()
 
       if (posGraphNode != -1)
       {
-        pnt->m_GraphNode = static_cast<int>(values[pntPos + posGraphNode]);
+        pnt->m_GraphNode = MET_DoubleToInt(values[pntPos + posGraphNode]);
       }
 
       if (posR != -1)
@@ -426,13 +439,13 @@ MetaTubeGraph::M_Read()
       if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
         std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
-        return false;
+        return fail();
       }
       auto * pnt = new TubeGraphPnt(m_NDims);
 
       if (posGraphNode != -1)
       {
-        pnt->m_GraphNode = static_cast<int>(v[posGraphNode]);
+        pnt->m_GraphNode = MET_DoubleToInt(v[posGraphNode]);
       }
 
       if (posR != -1)
@@ -456,11 +469,13 @@ MetaTubeGraph::M_Read()
       m_PointList.push_back(pnt);
     }
 
-
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 

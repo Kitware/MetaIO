@@ -481,11 +481,12 @@ MetaTransform::M_Read()
   }
 
 
-  mF = MET_GetFieldRecord("Order", &m_Fields);
-  if (mF->defined)
+  int order = static_cast<int>(transformOrder);
+  if (!MET_GetFieldCount("Order", &m_Fields, &order))
   {
-    transformOrder = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
+  transformOrder = static_cast<unsigned int>(order);
 
   // Collect the values first, so that memory use depends on the data and not on NParameters.
   std::vector<double> values;

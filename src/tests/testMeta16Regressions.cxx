@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <string>
@@ -31,6 +32,9 @@
 #include <metaBlob.h>
 #include <metaContour.h>
 #include <metaDTITube.h>
+#include <metaEllipse.h>
+#include <metaEvent.h>
+#include <metaGaussian.h>
 #include <metaFEMObject.h>
 #include <metaForm.h>
 #include <metaImage.h>
@@ -808,6 +812,10 @@ TestTransformParameters()
             std::string("Reject transform with NParameters = ") + count + ", BinaryData = " + binary);
     }
   }
+
+  MetaTransform negativeOrder;
+  Check(!ReadText(negativeOrder, "ObjectType = Transform\nNDims = 3\nOrder = -1\nNParameters = 2\nParameters = \n1 2\n"),
+        "Reject transform with a negative Order");
 }
 
 template <typename TObject>
@@ -873,13 +881,61 @@ TestTruncatedText()
                             "\nPointDim =  \nNPoints = 2000000000\nPoints = \n"),
           std::string("Reject points without columns, BinaryData = ") + binary);
   }
+}
 
+bool
+ReadArray(MetaArray & array, const std::string & text)
+{
+  const char * const fileName = "testMeta16_array.mva";
+  std::ofstream(fileName, std::ios::binary) << "ObjectType = Array\n" << text;
+  // The array frees its data.
+  return array.Read(fileName, true, nullptr, true);
+}
+
+void
+TestArrays()
+{
+  const std::string local = "\nElementDataFile = LOCAL\n";
+  const std::string header = "Length = 3\nElementType = MET_FLOAT\nBinaryData = ";
+  MetaArray         array;
+  Check(ReadArray(array, header + "False" + local + "1 2 3\n") && array.ElementData(2) == 3, "Read ASCII array");
+  MetaArray named;
+  Check(ReadArray(named, "NDims = 3\nElementType = MET_FLOAT\nBinaryData = False" + local + "1 2 3\n") && named.Length() == 3,
+        "Read array with NDims as its length");
+  MetaArray truncated;
+  Check(!ReadArray(truncated, header + "False" + local + "1 2\n"), "Reject truncated ASCII array");
+  // A value too small to be normalized must not stand in for the missing ones.
+  MetaArray truncatedTiny;
+  Check(!ReadArray(truncatedTiny, "Length = 6\nElementType = MET_DOUBLE\nBinaryData = False" + local + "1 1e-310\n"),
+        "Reject ASCII array truncated after a tiny value");
+  MetaArray truncatedBinary;
+  Check(!ReadArray(truncatedBinary, header + "True" + local + "12345678"), "Reject truncated binary array");
+
+  for (const char * const value : { "nan", "-inf" })
   {
-    std::ofstream out("testMeta16_array.mva", std::ios::binary);
-    out << "ObjectType = Array\nNDims = 1\nLength = 3\nBinaryData = False\nElementType = MET_FLOAT\nElementDataFile = LOCAL\n1 2\n";
+    const std::string values = std::string("\nBinaryData = False") + local + "1 " + value + " \n";
+    MetaArray         integerArray;
+    Check(!ReadArray(integerArray, "Length = 2\nElementType = MET_INT" + values), std::string("Reject integer array with ") + value);
+    MetaArray floatArray;
+    Check(ReadArray(floatArray, "Length = 2\nElementType = MET_DOUBLE" + values) && !std::isfinite(floatArray.ElementData(1)),
+          std::string("Read array with ") + value);
   }
-  MetaArray array;
-  Check(!array.Read("testMeta16_array.mva"), "Reject truncated ASCII array");
+
+  for (const char * const size : { "Length = -1", "NDims = -1", "Length = 1073741825", "Length = 1e300",
+                                   "Length = 65536\nElementNumberOfChannels = 65536", "Length = 3\nElementNumberOfChannels = 0",
+                                   "Length = 3\nElementNumberOfChannels = -1" })
+  {
+    MetaArray badSize;
+    Check(!ReadArray(badSize, std::string(size) + "\nElementType = MET_FLOAT\nBinaryData = False" + local + "1 2 3 4 5 6 7 8 \n"),
+          std::string("Reject array with ") + size);
+  }
+
+  for (const char * const type : { "MET_STRING", "MET_NONE", "MET_OTHER", "MET_UNKNOWN" })
+  {
+    const std::string values = std::string("\nElementType = ") + type + "\nBinaryData = False" + local + "123456789 123456789 \n";
+    MetaArray         typedArray;
+    Check(!ReadArray(typedArray, "Length = 2" + values), std::string("Reject array of ") + type);
+  }
 }
 
 template <typename TObject, typename TPoint>
@@ -911,8 +967,10 @@ TestTextPointValues()
   Check(RoundTrip2D<MetaTube, TubePnt>(), "Read 2D ASCII Tube");
   Check(RoundTrip2D<MetaDTITube, DTITubePnt>(), "Read 2D ASCII DTITube");
 
+  MetaDTITube tubeWritten(2);
+  tubeWritten.GetPoints().push_back(new DTITubePnt(2));
   MetaDTITube tube;
-  Check(tube.Read("testMeta16_points.meta") && tube.GetPoints().back()->m_TensorMatrix[0] == 1 &&
+  Check(tubeWritten.Write("testMeta16_points.meta") && tube.Read("testMeta16_points.meta") && tube.GetPoints().back()->m_TensorMatrix[0] == 1 &&
           tube.GetPoints().back()->m_TensorMatrix[1] == 0,
         "Read 2D ASCII DTITube tensor");
 
@@ -962,12 +1020,89 @@ TestTextPointValues()
           specialRead.GetPoints().front()->m_Alpha3 > 0,
         "Read NaN, infinity and tiny values");
 
+  MetaBlob noNewline;
+  Check(ReadText(noNewline, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y z red green blue alpha\n"
+                            "NPoints = 1\nPoints = \n1 2 3 4 5 6") &&
+          noNewline.GetPoints().front()->m_X[1] == 2 && noNewline.GetPoints().front()->m_Color[3] == 6,
+        "Read a 2D row without a final newline");
+
+  MetaBlob commas2D;
+  Check(ReadText(commas2D, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y z red green blue alpha\n"
+                           "NPoints = 2\nPoints = \n1,2,3,4,5,6\n7, -8, 9, 1, 2, 3\n") &&
+          commas2D.GetPoints().size() == 2 && commas2D.GetPoints().back()->m_X[1] == -8,
+        "Read comma-separated 2D rows");
+
+  for (const char * const sign : { "+-5", "- 5", "-" })
+  {
+    MetaBlob badSign;
+    Check(!ReadText(badSign, std::string("ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\n"
+                                         "NPoints = 1\nPoints = \n1 2 3 4 5 ") + sign + '\n'),
+          std::string("Reject the value ") + sign);
+  }
+
+  MetaContour nanId;
+  Check(ReadText(nanId, "ObjectType = Contour\nNDims = 2\nClosed = 0\nControlPointDim = id x y xp yp v1 v2 r g b a\nNControlPoints = 1\n"
+                        "ControlPoints = \nnan 2 3 4 5 6 7 8 9 10 11 \n") &&
+          nanId.GetControlPoints().front()->m_Id == 0,
+        "Read contour with an id that is not a number");
+
   MetaBlob commas;
   Check(ReadText(commas, "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 2\nPoints = \n"
                          "1,-2,1e-50,0,0,1\n3,4,0,0,0,.5") &&
           commas.GetPoints().size() == 2 && commas.GetPoints().front()->m_X[1] == -2 &&
           commas.GetPoints().back()->m_Color[3] == 0.5F,
         "Read comma-separated values without a final newline");
+}
+
+template <typename TObject>
+void
+CheckShortRows(const std::string & type, const std::string & names, int nValues)
+{
+  // The rows have as many columns as the writer stores, but the last names are for columns beyond them.
+  TObject object;
+  Check(!ReadText(object, "ObjectType = " + type + "\nNDims = 2\nElementType = MET_FLOAT\nPointDim = " + Repeat("unused ", 30) +
+                            names + "\nNPoints = 1\nPoints = \n" + Repeat("7 ", nValues) + '\n'),
+        "Reject " + type + " with names for missing columns");
+}
+
+struct CountingEvent : MetaEvent
+{
+  int  started = 0;
+  int  stopped = 0;
+  void StartReading(unsigned int) override { ++started; }
+  void StopReading() override { ++stopped; }
+};
+
+template <typename TObject>
+void
+CheckEvents(const std::string & type, const std::string & name, const std::string & text)
+{
+  CountingEvent event;
+  TObject       object;
+  object.SetEvent(&event);
+  Check(!ReadText(object, "ObjectType = " + type + "\nNDims = 2\n" + text) && event.started == 1 && event.stopped == 1,
+        "Stop the event when " + name + " cannot be read");
+}
+
+void
+TestFailedReads()
+{
+  CheckShortRows<MetaBlob>("Blob", "x y", 6);
+  CheckShortRows<MetaLandmark>("Landmark", "x y", 6);
+  CheckShortRows<MetaTubeGraph>("TubeGraph", "Node r p", 7);
+
+  CheckEvents<MetaScene>("Scene", "Scene", "NObjects = 1\nObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\n"
+                                  "NPoints = 1\nPoints = \n1 2 3\n");
+  for (const char * const binary : { "False", "True" })
+  {
+    const std::string start = std::string("BinaryData = ") + binary + "\nPointDim = ";
+    const std::string points = "\nNPoints = 2\nPoints = \n1 2 3\n";
+    const std::string suffix = std::string(", BinaryData = ") + binary;
+    CheckEvents<MetaTube>("Tube", "Tube" + suffix, start + "x y r" + points);
+    CheckEvents<MetaTubeGraph>("TubeGraph", "TubeGraph" + suffix, start + "Node r p" + points);
+    CheckEvents<MetaDTITube>("Tube", "DTITube" + suffix, start + "x y tensor1 tensor2 tensor3 tensor4 tensor5 tensor6" + points);
+  }
+  CheckEvents<MetaDTITube>("Tube", "DTITube without y", "PointDim = x a b c d e f g\nNPoints = 1\nPoints = \n1 2 3 4 5 6 7 8 \n");
 }
 
 void
@@ -1002,6 +1137,176 @@ TestTruncatedScenes()
   Check(written.Write("testMeta16_text.meta") && read.Read("testMeta16_text.meta") && read.GetObjectList()->size() == 3 &&
           read.GetObjectList()->back()->ID() == 3,
         "Read scene of contours without interpolated points");
+}
+
+// Read a scene in which other objects follow this one. The scene deletes the object.
+MetaObject *
+CheckInScene(MetaScene & read, const std::string & name, MetaObject * object)
+{
+  MetaScene written(2);
+  written.AddObject(object);
+  for (int i = 0; i < 2; ++i)
+  {
+    auto * ellipse = new MetaEllipse(2);
+    ellipse->Radius(3);
+    written.AddObject(ellipse);
+  }
+  const bool complete =
+    written.Write("testMeta16_text.meta") && read.Read("testMeta16_text.meta") && read.GetObjectList()->size() == 3;
+  Check(complete, "Read objects after " + name);
+  return complete ? read.GetObjectList()->front() : nullptr;
+}
+
+void
+TestObjectsInScenes()
+{
+  {
+    MetaScene scene;
+    auto * gaussian = new MetaGaussian(2);
+    gaussian->Sigma(4);
+    const auto * const gaussianRead = dynamic_cast<MetaGaussian *>(CheckInScene(scene, "Gaussian", gaussian));
+    Check(gaussianRead != nullptr && gaussianRead->Sigma() == 4 && !strcmp(gaussianRead->ObjectTypeName(), "Gaussian"),
+          "Read Gaussian from a scene");
+  }
+  for (const char * const newline : { "\n", "\r\n" })
+  {
+    // Sigma is not the last field.
+    const std::string end = newline;
+    const std::string gaussian = "ObjectType = Gaussian" + end + "NDims = 2" + end + "Sigma = 4" + end + "Maximum = 2" + end +
+                                 "Radius = 3" + end + "ID = 7" + end;
+    MetaGaussian      single;
+    Check(ReadText(single, gaussian) && single.Sigma() == 4 && single.Radius() == 3 && single.ID() == 7,
+          "Read Gaussian with Sigma before other fields");
+    MetaScene scene;
+    Check(ReadText(scene, "ObjectType = Scene" + end + "NDims = 2" + end + "NObjects = 3" + end + gaussian + gaussian +
+                            "ObjectType = Ellipse" + end + "NDims = 2" + end + "Radius = 5 6" + end) &&
+            scene.GetObjectList()->size() == 3 && scene.GetObjectList()->front()->ID() == 7 &&
+            dynamic_cast<MetaGaussian *>(*std::next(scene.GetObjectList()->begin()))->Radius() == 3 &&
+            dynamic_cast<MetaEllipse *>(scene.GetObjectList()->back())->Radius()[1] == 6,
+          "Read scene with Sigma before other fields");
+  }
+  {
+    MetaGaussian untyped;
+    Check(ReadText(untyped, "NDims = 2\nMaximum = 2\nRadius = 3\nSigma = 4\nOther = 5\n") && untyped.Sigma() == 4 &&
+            untyped.GetNumberOfAdditionalReadFields() == 1,
+          "Read Gaussian without ObjectType");
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "TubeGraph without points", new MetaTubeGraph(2));
+  }
+  {
+    // The data file is next to the scene, not in the current directory.
+    MakeDirectory("testMeta16_scene");
+    auto * image = NewRampImage();
+    image->ElementDataFileName("image.raw");
+    MetaScene written(3);
+    written.BinaryData(true);
+    written.AddObject(image);
+    written.AddObject(new MetaEllipse(3));
+    MetaScene  read;
+    const bool complete = written.Write("testMeta16_scene/scene.scn") && read.Read("testMeta16_scene/scene.scn") &&
+                          read.GetObjectList()->size() == 2;
+    Check(complete && dynamic_cast<MetaImage *>(read.GetObjectList()->front())->ElementData(23) == image->ElementData(23),
+          "Read scene in another directory with an image in a separate file");
+  }
+  for (const char * const count : { "-1", "4000000000" })
+  {
+    MetaScene scene;
+    Check(!ReadText(scene, std::string("ObjectType = Scene\nNDims = 2\nNObjects = ") + count + '\n'),
+          std::string("Reject scene with NObjects = ") + count);
+  }
+  {
+    const std::string dtiTube = "ObjectType = DTITube\nNDims = 3\nPointDim = x y z tensor1 tensor2 tensor3 tensor4 tensor5 tensor6\n"
+                                "NPoints = 0\nPoints = \n";
+    const std::string mesh = "ObjectType = Mesh\nNDims = 3\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\n"
+                             "CellDataType = MET_FLOAT\nNCellTypes = 1\nPointDim = ID x y z\nNPoints = 0\nPoints = \n"
+                             "CellType = VTX\nNCells = 0\nCells = \nNCellLinks = 1\nCellLinks = \n0 1 0\n";
+    MetaScene         scene;
+    Check(ReadText(scene, "ObjectType = Scene\nNDims = 3\nNObjects = 3\n" + dtiTube + mesh + "ObjectType = Ellipse\nNDims = 3\nRadius = 5 6 7\n") &&
+            scene.GetObjectList()->size() == 3 &&
+            dynamic_cast<MetaMesh *>(*std::next(scene.GetObjectList()->begin()))->GetCellLinks().size() == 1,
+          "Read DTI tube and mesh without points from a scene");
+  }
+  {
+    const std::string header = "ObjectType = Contour\nNDims = 2\nClosed = 0\nControlPointDim = id x y xp yp v1 v2 r g b a\n"
+                               "NControlPoints = 2\nControlPoints = \n";
+    MetaContour       contour;
+    Check(ReadText(contour, header + "4294967295 2 3 4 5 6 7 8 9 10 11 \nnan 2 3 4 5 6 7 8 9 10 11 \n") &&
+            contour.GetControlPoints().front()->m_Id == 4294967295U && contour.GetControlPoints().back()->m_Id == 0,
+          "Read contour with the largest id and a nan id");
+    MetaTubeGraph graph;
+    Check(ReadText(graph, "ObjectType = TubeGraph\nNDims = 3\nPointDim = Node r p\nNPoints = 3\nPoints = \nnan 1 2 \n1e20 1 2 \n-1 1 2 \n") &&
+            graph.GetPoints()[0]->m_GraphNode == 0 && graph.GetPoints()[1]->m_GraphNode == std::numeric_limits<int>::max() &&
+            graph.GetPoints()[2]->m_GraphNode == -1,
+          "Read tube graph with nan, large, and negative ids");
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Blob without points", new MetaBlob(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Landmark without points", new MetaLandmark(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Line without points", new MetaLine(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Surface without points", new MetaSurface(2));
+  }
+  {
+    MetaScene scene;
+    CheckInScene(scene, "Contour without points", new MetaContour(2));
+  }
+  {
+    auto * graph = new MetaTubeGraph(2);
+    graph->GetPoints().push_back(new TubeGraphPnt(2));
+    MetaScene scene;
+    Check(dynamic_cast<MetaTubeGraph *>(CheckInScene(scene, "TubeGraph", graph)) != nullptr, "Read TubeGraph from a scene");
+  }
+  {
+    // Rows that end without a space after the last value.
+    const std::string blob = "ObjectType = Blob\nNDims = 2\nElementType = MET_FLOAT\nPointDim = x y r g b a\nNPoints = 2\nPoints = \n"
+                             "1 2 3 4 5 6\n7 8 9 1 2 3\n";
+    const std::string mesh = "ObjectType = Mesh\nNDims = 3\nPointType = MET_FLOAT\nPointDataType = MET_FLOAT\n"
+                             "CellDataType = MET_FLOAT\nNCellTypes = 1\nPointDim = ID x y z\nNPoints = 1\nPoints = \n0 1 2 3\n"
+                             "CellType = VTX\nNCells = 1\nCells = \n0 0\nNCellLinks = 1\nCellLinks = \n0 1 0\n";
+    MetaScene         scene;
+    Check(ReadText(scene, "ObjectType = Scene\nNDims = 3\nNObjects = 4\n" + blob + mesh + blob + blob) &&
+            scene.GetObjectList()->size() == 4 &&
+            dynamic_cast<MetaMesh *>(*std::next(scene.GetObjectList()->begin()))->GetCellLinks().size() == 1,
+          "Read scene with rows that do not end with a space");
+  }
+  {
+    const std::string comments = "Comment = 1\nComment = 2\nComment = 3\nComment = 4\n";
+    const std::string contour = "ObjectType = Contour\nNDims = 2\nClosed = 0\nControlPointDim = id x y xp yp v1 v2 r g b a\nNControlPoints = 1\n"
+                                "ControlPoints = \n1 2 3 4 5 6 7 8 9 10 11 \n";
+    MetaScene         scene;
+    const bool        complete = ReadText(scene, "ObjectType = Scene\nNDims = 2\nNObjects = 2\n" + contour + "Comment = 1\n" + contour + comments +
+                                            "Interpolation = MET_EXPLICIT\n" + comments +
+                                            "InterpolatedPointDim = id x y r g b a\nNInterpolatedPoints = 1\nInterpolatedPoints = \n1 2 3 4 5 6 7 \n");
+    Check(complete && scene.GetObjectList()->size() == 2 &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->front())->GetInterpolatedPoints().empty() &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->back())->Interpolation() == MET_EXPLICIT_INTERPOLATION &&
+            dynamic_cast<MetaContour *>(scene.GetObjectList()->back())->GetInterpolatedPoints().size() == 1,
+          "Read contours with comments before the interpolated points");
+  }
+  for (const MET_InterpolationEnumType type :
+       { MET_NO_INTERPOLATION, MET_EXPLICIT_INTERPOLATION, MET_BEZIER_INTERPOLATION, MET_LINEAR_INTERPOLATION })
+  {
+    auto * contour = new MetaContour(2);
+    contour->Interpolation(type);
+    contour->GetControlPoints().push_back(new ContourControlPnt(2));
+    contour->GetInterpolatedPoints().push_back(new ContourInterpolatedPnt(2));
+    const std::string name = "Contour with interpolation " + std::to_string(type);
+    MetaScene         scene;
+    auto * const      contourRead = dynamic_cast<MetaContour *>(CheckInScene(scene, name, contour));
+    Check(contourRead != nullptr && contourRead->Interpolation() == type && contourRead->GetInterpolatedPoints().size() == 1,
+          "Read interpolated points of " + name);
+  }
 }
 
 void
@@ -1189,6 +1494,13 @@ RemoveFiles()
 #else
   rmdir(directory.c_str());
 #endif
+  std::remove("testMeta16_scene/scene.scn");
+  std::remove("testMeta16_scene/image.raw");
+#if defined(_WIN32)
+  _rmdir("testMeta16_scene");
+#else
+  rmdir("testMeta16_scene");
+#endif
   for (int s = 1; s <= 9; ++s)
   {
     std::remove(("testMeta16_step" + std::to_string(s) + ".raw").c_str());
@@ -1222,8 +1534,11 @@ main(int, char *[])
   TestShortCompressedData();
   TestTransformParameters();
   TestTruncatedText();
+  TestArrays();
   TestTextPointValues();
+  TestFailedReads();
   TestTruncatedScenes();
+  TestObjectsInScenes();
   TestSlicesInROI();
   TestTextImageROI();
   TestImageValues();

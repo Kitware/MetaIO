@@ -225,6 +225,11 @@ METAIO_EXPORT
 bool
 MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values);
 
+/** Convert to int: nan becomes 0, and values out of range the nearest int. */
+METAIO_EXPORT
+int
+MET_DoubleToInt(double _value);
+
 /** Number of columns in the ASCII rows that follow. The writers can write fewer
  *  than PointDim names, for example in 2D. Returns written if named is larger
  *  and the first row has exactly written columns, and named otherwise. */

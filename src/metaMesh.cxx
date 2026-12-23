@@ -76,7 +76,11 @@ ReadTextInt(std::istream & stream, int & value)
   {
     return false;
   }
-  stream.get();
+  // Leave the end of the line for the callers, which skip to it after the last row.
+  if (stream.peek() != '\n')
+  {
+    stream.get();
+  }
   return true;
 }
 
@@ -552,7 +556,7 @@ MetaMesh::M_Read()
 
       auto * pnt = new MeshPoint(m_NDims);
       int    d;
-      pnt->m_Id = static_cast<int>(v[0]);
+      pnt->m_Id = MET_DoubleToInt(v[0]);
       for (d = 0; d < m_NDims; d++)
       {
         pnt->m_X[d] = v[d + 1];
@@ -560,10 +564,13 @@ MetaMesh::M_Read()
       m_PointList.push_back(pnt);
     }
 
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 
@@ -687,10 +694,13 @@ MetaMesh::M_Read()
       }
 
 
-      char c = ' ';
-      while ((c != '\n') && m_ReadStream->good())
+      if (m_NCells > 0)
       {
-        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognized characters
+        char c = ' ';
+        while ((c != '\n') && m_ReadStream->good())
+        {
+          c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognized characters
+        }
       }
     }
   }
@@ -816,7 +826,7 @@ MetaMesh::M_Read()
         ReadTextInt(*m_ReadStream, link->m_Id) && ReadTextInt(*m_ReadStream, count) && count >= 0;
       for (int i = 0; i < count && complete; i++)
       {
-        int v;
+        int v = 0;
         complete = ReadTextInt(*m_ReadStream, v);
         link->m_Links.push_back(v);
       }
