@@ -389,7 +389,7 @@ MetaTubeGraph::M_Read()
 
   if (m_BinaryData)
   {
-    // Unlike other objects, graphs are stored in the byte order that the header names.
+    // Unlike the points of other objects, graphs are stored in the byte order that the header names.
     std::vector<double> values;
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values, m_BinaryDataByteOrderMSB))
     {
