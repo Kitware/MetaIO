@@ -11,6 +11,7 @@
 ============================================================================*/
 #include "metaTransform.h"
 
+#include <algorithm>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -329,9 +330,9 @@ MetaTransform::M_Write()
   {
     for (unsigned int i = 0; i < parametersDimension; i++)
     {
-      double value = parameters[i];
-      MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
-      m_WriteStream->write(reinterpret_cast<const char *>(&value), sizeof(value));
+      char bytes[sizeof(double)];
+      MET_StorePointValue(parameters[i], MET_DOUBLE, bytes, sizeof(bytes), 0, m_BinaryDataByteOrderMSB);
+      m_WriteStream->write(bytes, sizeof(bytes));
     }
     m_WriteStream->write("\n", 1);
   }
@@ -536,8 +537,11 @@ MetaTransform::M_Read()
       }
       else
       {
+        if (m_BinaryDataByteOrderMSB != MET_SystemByteOrderMSB())
+        {
+          std::reverse(bytes, bytes + sizeof(bytes));
+        }
         memcpy(&value, bytes, sizeof(value));
-        MET_SwapByteIfSystemMSB(&value, MET_DOUBLE);
       }
     }
     else

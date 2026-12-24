@@ -802,6 +802,24 @@ TestTransformParameters()
           binaryRead.Parameters()[2] == 1e100,
         "Write and read binary transform parameters");
 
+  for (const bool msb : { false, true })
+  {
+    const std::string suffix = msb ? " big-endian transform" : " little-endian transform";
+    MetaTransform     read;
+    Check(ReadText(read,
+                   std::string("ObjectType = Transform\nNDims = 3\nBinaryData = True\nBinaryDataByteOrderMSB = ") +
+                     (msb ? "True" : "False") + "\nElementType = MET_DOUBLE\nNParameters = 2\nParameters = \n" +
+                     ToBytes<double>({ 2.5, -300 }, msb) + "\n") &&
+            read.NParameters() == 2 && read.Parameters()[0] == 2.5 && read.Parameters()[1] == -300,
+          "Read" + suffix);
+    transform.BinaryDataByteOrderMSB(msb);
+    MetaTransform writtenRead;
+    Check(transform.Write("testMeta16_transform.tfm") && writtenRead.Read("testMeta16_transform.tfm") &&
+            writtenRead.BinaryDataByteOrderMSB() == msb && writtenRead.NParameters() == 3 &&
+            writtenRead.Parameters()[1] == -300,
+          "Write and read" + suffix);
+  }
+
   for (const char * const count : { "3", "2000000000", "4000000000", "-1" })
   {
     for (const char * const binary : { "False", "True" })
