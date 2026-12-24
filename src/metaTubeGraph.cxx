@@ -11,6 +11,7 @@
 ============================================================================*/
 #include "metaTubeGraph.h"
 
+#include <algorithm>
 #ifdef _MSC_VER
 #  pragma warning(disable : 4702)
 #endif
@@ -298,10 +299,9 @@ MetaTubeGraph::M_Read()
     m_Root = static_cast<int>(mF->value[0]);
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -358,9 +358,19 @@ MetaTubeGraph::M_Read()
   }
   delete[] pntVal;
 
+  if (!m_BinaryData && m_NPoints > 0)
+  {
+    pntDim = MET_GetTextColumns(*m_ReadStream, pntDim, m_NDims * m_NDims + 3);
+  }
+
   if (posTx + m_NDims * m_NDims > pntDim)
   {
     posTx = -1;
+  }
+  if (std::max({ posGraphNode, posR, posP }) >= pntDim)
+  {
+    std::cout << "MetaTubeGraph: M_Read: PointDim does not match the data" << '\n';
+    return false;
   }
 
   std::vector<float> v(static_cast<size_t>(pntDim));
@@ -369,15 +379,22 @@ MetaTubeGraph::M_Read()
   {
     m_Event->StartReading(static_cast<unsigned int>(m_NPoints));
   }
+  const auto fail = [this] {
+    if (m_Event)
+    {
+      m_Event->StopReading();
+    }
+    return false;
+  };
 
   if (m_BinaryData)
   {
-    // Unlike other objects, graphs are stored in the byte order that the header names.
+    // Unlike the points of other objects, graphs are stored in the byte order that the header names.
     std::vector<double> values;
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values, m_BinaryDataByteOrderMSB))
     {
       std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
-      return false;
+      return fail();
     }
 
     for (j = 0; j < static_cast<unsigned int>(m_NPoints); j++)
@@ -387,7 +404,7 @@ MetaTubeGraph::M_Read()
 
       if (posGraphNode != -1)
       {
-        pnt->m_GraphNode = static_cast<int>(values[pntPos + posGraphNode]);
+        pnt->m_GraphNode = MET_DoubleToInt(values[pntPos + posGraphNode]);
       }
 
       if (posR != -1)
@@ -419,17 +436,16 @@ MetaTubeGraph::M_Read()
         m_Event->SetCurrentIteration(j + 1);
       }
 
-      auto * pnt = new TubeGraphPnt(m_NDims);
-
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaTubeGraph: M_Read: data not read completely" << '\n';
+        return fail();
       }
+      auto * pnt = new TubeGraphPnt(m_NDims);
 
       if (posGraphNode != -1)
       {
-        pnt->m_GraphNode = static_cast<int>(v[posGraphNode]);
+        pnt->m_GraphNode = MET_DoubleToInt(v[posGraphNode]);
       }
 
       if (posR != -1)
@@ -453,11 +469,13 @@ MetaTubeGraph::M_Read()
       m_PointList.push_back(pnt);
     }
 
-
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 

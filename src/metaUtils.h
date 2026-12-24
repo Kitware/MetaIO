@@ -91,6 +91,12 @@ METAIO_EXPORT
 int
 MET_GetFieldRecordNumber(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields);
 
+/** Get a count from a header field, leaving it unchanged if the field is not
+ *  defined. Returns false if the value is negative or does not fit in int. */
+METAIO_EXPORT
+bool
+MET_GetFieldCount(const char * _fieldName, std::vector<MET_FieldRecordType *> * _fields, int * _count);
+
 METAIO_EXPORT
 bool
 MET_SizeOfType(MET_ValueEnumType _vType, int * s);
@@ -171,9 +177,10 @@ bool
 MET_StringToWordArray(const char * s, int * n, char *** val);
 
 /** Read nPoints * valuesPerPoint binary values stored as _type, in big-endian
- *  byte order if _msb is true. Returns false if the type is not a number, the
- *  counts are negative, or the stream ends early. Memory use is bounded by the
- *  data actually present, not by the requested count. */
+ *  byte order if _msb is true. Returns false if the type is not a number,
+ *  nPoints is negative, there are points but valuesPerPoint is not positive, or
+ *  the stream ends early. Memory use is bounded by the data actually present,
+ *  not by the requested count. */
 METAIO_EXPORT
 bool
 MET_ReadPointValues(std::istream &       _fp,
@@ -210,6 +217,25 @@ MET_StorePointValue(double            _value,
 METAIO_EXPORT
 bool
 MET_ReadTextValue(std::istream & _fp, double & _value, MET_ValueEnumType _type = MET_DOUBLE);
+
+/** Read ASCII numbers that are each followed by one separator character. The end
+ *  of the line after the last number is not read.
+ *  Returns false if there are fewer than nValues, or if nValues is not positive. */
+METAIO_EXPORT
+bool
+MET_ReadTextValues(std::istream & _fp, int _nValues, float * _values);
+
+/** Convert to int: nan becomes 0, and values out of range the nearest int. */
+METAIO_EXPORT
+int
+MET_DoubleToInt(double _value);
+
+/** Number of columns in the ASCII rows that follow. The writers can write fewer
+ *  than PointDim names, for example in 2D. Returns written if named is larger
+ *  and the first row has exactly written columns, and named otherwise. */
+METAIO_EXPORT
+int
+MET_GetTextColumns(std::istream & _fp, int _named, int _written);
 
 template <class T>
 void

@@ -17,6 +17,7 @@
 #endif
 
 #include <cstring> // for memcpy
+#include <limits>
 
 #if (METAIO_USE_NAMESPACE)
 namespace METAIO_NAMESPACE
@@ -651,7 +652,11 @@ MetaArray::ReadStream(METAIO_STREAM::ifstream * _stream, bool _readElements, voi
   {
     if ("Local" == m_ElementDataFileName || "LOCAL" == m_ElementDataFileName || "local" == m_ElementDataFileName)
     {
-      M_ReadElements(m_ReadStream, m_ElementData, m_Length);
+      if (!M_ReadElements(m_ReadStream, m_ElementData, m_Length))
+      {
+        m_ReadStream = nullptr;
+        return false;
+      }
     }
     else
     {
@@ -672,9 +677,14 @@ MetaArray::ReadStream(METAIO_STREAM::ifstream * _stream, bool _readElements, voi
         m_ReadStream = nullptr;
         return false;
       }
-      M_ReadElements(readStreamTemp, m_ElementData, m_Length);
+      const bool elementsRead = M_ReadElements(readStreamTemp, m_ElementData, m_Length);
       readStreamTemp->close();
       delete readStreamTemp;
+      if (!elementsRead)
+      {
+        m_ReadStream = nullptr;
+        return false;
+      }
     }
   }
 
@@ -926,35 +936,41 @@ MetaArray::M_Read()
   META_DEBUG_PRINT( "MetaArray: M_Read: Parsing Header" );
   MET_FieldRecordType * mF;
 
+  // Files without Length give it as NDims.
   mF = MET_GetFieldRecord("Length", &m_Fields);
-  if (mF && mF->defined)
+  const char * const lengthName = mF && mF->defined ? "Length" : "NDims";
+  mF = MET_GetFieldRecord(lengthName, &m_Fields);
+  if (!mF || !mF->defined)
   {
-    m_Length = static_cast<int>(mF->value[0]);
+    std::cout << "MetaArray: M_Read: Error: Length required" << '\n';
+    return false;
   }
-  else
+  if (!MET_GetFieldCount(lengthName, &m_Fields, &m_Length) ||
+      !MET_GetFieldCount("ElementNumberOfChannels", &m_Fields, &m_ElementNumberOfChannels))
   {
-    mF = MET_GetFieldRecord("NDims", &m_Fields);
-    if (mF && mF->defined)
-    {
-      m_Length = static_cast<int>(mF->value[0]);
-    }
-    else
-    {
-      std::cout << "MetaArray: M_Read: Error: Length required" << '\n';
-      return false;
-    }
-  }
-
-  mF = MET_GetFieldRecord("ElementNumberOfChannels", &m_Fields);
-  if (mF && mF->defined)
-  {
-    m_ElementNumberOfChannels = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
   if (mF && mF->defined)
   {
     MET_StringToType(reinterpret_cast<char *>(mF->value), &m_ElementType);
+  }
+
+  int elementSize;
+  MET_SizeOfType(m_ElementType, &elementSize);
+  if (m_ElementType == MET_STRING || elementSize == 0) // unknown types have no size
+  {
+    std::cerr << "MetaArray: M_Read: ElementType must be numeric" << '\n';
+    return false;
+  }
+
+  // The size in bytes is computed as int.
+  if (m_ElementNumberOfChannels < 1 ||
+      m_Length > std::numeric_limits<int>::max() / m_ElementNumberOfChannels / elementSize)
+  {
+    std::cerr << "MetaArray: M_Read: Length or ElementNumberOfChannels is out of range" << '\n';
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementDataFile", &m_Fields);
@@ -1008,7 +1024,11 @@ MetaArray::M_ReadElements(METAIO_STREAM::ifstream * _fstream, void * _data, int 
       double tf;
       for (int i = 0; i < _dataQuantity * m_ElementNumberOfChannels; i++)
       {
-        *_fstream >> tf;
+        if (!MET_ReadTextValue(*_fstream, tf, m_ElementType))
+        {
+          std::cerr << "MetaArray: M_ReadElements: data not read completely" << '\n';
+          return false;
+        }
         MET_DoubleToValue(tf, m_ElementType, _data, i);
         _fstream->get();
       }
