@@ -651,6 +651,9 @@ TestNewPointsAreZero()
 
   const ContourInterpolatedPnt contourPoint(3);
   Check(std::all_of(contourPoint.m_X, contourPoint.m_X + 3, isZero), "Coordinates of a new interpolated point");
+
+  const LinePnt linePoint(1);
+  Check(isZero(linePoint.m_X[0]), "Coordinate of a new 1D line point");
 }
 
 void
