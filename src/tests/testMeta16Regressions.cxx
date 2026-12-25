@@ -640,6 +640,22 @@ TestPointElementTypes()
         "Reject DTI tube without tensor columns");
 }
 
+// Without initialization, these can pass by chance, except with AddressSanitizer or valgrind.
+void
+TestNewPointsAreZero()
+{
+  const auto isZero = [](float value) { return value == 0; };
+
+  const TubeGraphPnt graphPoint(3);
+  Check(std::all_of(graphPoint.m_T, graphPoint.m_T + 9, isZero), "Transform of a new tube graph point");
+
+  const ContourInterpolatedPnt contourPoint(3);
+  Check(std::all_of(contourPoint.m_X, contourPoint.m_X + 3, isZero), "Coordinates of a new interpolated point");
+
+  const LinePnt linePoint(1);
+  Check(isZero(linePoint.m_X[0]), "Coordinate of a new 1D line point");
+}
+
 void
 TestMeshAndContourCounts()
 {
@@ -999,6 +1015,7 @@ main(int, char *[])
   TestPointDimColumns();
   TestFixedSizeMembers();
   TestPointElementTypes();
+  TestNewPointsAreZero();
   TestMeshAndContourCounts();
   TestImpossibleImageSizes();
   TestSliceRanges();
