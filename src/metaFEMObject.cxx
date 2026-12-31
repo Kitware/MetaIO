@@ -314,7 +314,7 @@ MetaFEMObject::M_Read()
     this->SkipWhiteSpace();          // skip comments and whitespaces
     if (this->m_ReadStream->eof())
     {
-      return false; // end of stream. all was good
+      return true; // end of stream. all was good
     }
     char c;
     if ((c = static_cast<char>(this->m_ReadStream->get())) != '<')
@@ -372,22 +372,28 @@ MetaFEMObject::M_Read()
        * specific to the class of object we just created
        */
 
+      bool entryRead = false;
       switch (segment_read)
       {
         case NODE:
-          this->M_Read_Node();
+          entryRead = this->M_Read_Node();
           break;
         case MATERIAL:
-          this->M_Read_Material(s);
+          entryRead = this->M_Read_Material(s);
           break;
         case ELEMENT:
-          this->M_Read_Element(s);
+          entryRead = this->M_Read_Element(s);
           break;
         case LOAD:
-          this->M_Read_Load(s);
+          entryRead = this->M_Read_Load(s);
           break;
         default:
           return false;
+      }
+      if (!entryRead || this->m_ReadStream->fail())
+      {
+        std::cout << "MetaFEMObject: M_Read: cannot read " << s << '\n';
+        return false;
       }
     }
   } while (segment_read <= 3); // end of FEM segment in spatial object reader.
@@ -1227,7 +1233,6 @@ MetaFEMObject::M_Read_Load(const std::string& load_name)
           return false;
         }
       }
-      this->SkipWhiteSpace();
       load->m_ForceMatrix.push_back(F);
     }
   }

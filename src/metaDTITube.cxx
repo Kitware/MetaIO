@@ -395,10 +395,9 @@ MetaDTITube::M_Read()
     }
   }
 
-  mF = MET_GetFieldRecord("NPoints", &m_Fields);
-  if (mF->defined)
+  if (!MET_GetFieldCount("NPoints", &m_Fields, &m_NPoints))
   {
-    m_NPoints = static_cast<int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("ElementType", &m_Fields);
@@ -443,12 +442,32 @@ MetaDTITube::M_Read()
     return false;
   }
 
+  // PointDim always names z, but the writer has no such column in 2D.
+  const int positionOfZ2D = m_NDims == 2 ? this->GetPosition("z") : -1;
+  if (!m_BinaryData && m_NPoints > 0 && positionOfZ2D >= 0 &&
+      MET_GetTextColumns(*m_ReadStream, pntDim, pntDim - 1) < pntDim)
+  {
+    m_Positions.erase(m_Positions.begin() + positionOfZ2D);
+    for (size_t p = static_cast<size_t>(positionOfZ2D); p < m_Positions.size(); p++)
+    {
+      m_Positions[p].second--;
+    }
+    --pntDim;
+  }
+
   std::vector<float> v(static_cast<size_t>(pntDim));
 
   if (m_Event)
   {
     m_Event->StartReading(static_cast<unsigned int>(m_NPoints));
   }
+  const auto fail = [this] {
+    if (m_Event)
+    {
+      m_Event->StopReading();
+    }
+    return false;
+  };
 
   if (m_BinaryData)
   {
@@ -467,14 +486,14 @@ MetaDTITube::M_Read()
     if (valuesPerPoint > pntDim)
     {
       std::cout << "MetaDTITube: M_Read: PointDim has too few entries" << '\n';
-      return false;
+      return fail();
     }
 
     std::vector<float> values;
     if (!MET_ReadPointValues(*m_ReadStream, m_ElementType, m_NPoints, pntDim, values))
     {
       std::cout << "MetaDTITube: M_Read: data not read completely" << '\n';
-      return false;
+      return fail();
     }
 
     size_t index = 0;
@@ -520,12 +539,11 @@ MetaDTITube::M_Read()
         m_Event->SetCurrentIteration(static_cast<unsigned int>(j + 1));
       }
 
-      for (int k = 0; k < pntDim; k++)
+      if (!MET_ReadTextValues(*m_ReadStream, pntDim, v.data()))
       {
-        *m_ReadStream >> v[k];
-        m_ReadStream->get();
+        std::cout << "MetaDTITube: M_Read: data not read completely" << '\n';
+        return fail();
       }
-
 
       const int positionOfX = this->GetPosition("x");
       const int positionOfY = this->GetPosition("y");
@@ -533,13 +551,13 @@ MetaDTITube::M_Read()
       if (positionOfX < 0)
       {
         std::cerr << "MetaDTITube: M_Read: 'x' not found." << '\n';
-        return false;
+        return fail();
       }
 
       if (positionOfY < 0)
       {
         std::cerr << "MetaDTITube: M_Read: 'y' not found." << '\n';
-        return false;
+        return fail();
       }
 
       auto * pnt = new DTITubePnt(m_NDims);
@@ -554,7 +572,7 @@ MetaDTITube::M_Read()
         {
           std::cerr << "MetaDTITube: M_Read: 'z' not found." << '\n';
           delete pnt;
-          return false;
+          return fail();
         }
 
         pnt->m_X[2] = v[positionOfZ];
@@ -610,10 +628,13 @@ MetaDTITube::M_Read()
       m_PointList.push_back(pnt);
     }
 
-    char c = ' ';
-    while ((c != '\n') && m_ReadStream->good())
+    if (m_NPoints > 0)
     {
-      c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      char c = ' ';
+      while ((c != '\n') && m_ReadStream->good())
+      {
+        c = static_cast<char>(m_ReadStream->get()); // to avoid unrecognize charactere
+      }
     }
   }
 

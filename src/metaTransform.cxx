@@ -11,6 +11,9 @@
 ============================================================================*/
 #include "metaTransform.h"
 
+#include <algorithm>
+#include <vector>
+
 #ifdef _MSC_VER
 #  pragma warning(disable : 4702)
 #endif
@@ -124,6 +127,10 @@ MetaTransform::M_SetupReadFields()
 
   mF = new MET_FieldRecordType;
   MET_InitReadField(mF, "GridSpacing", MET_DOUBLE_ARRAY, false, nDimsRecordNumber);
+  m_Fields.push_back(mF);
+
+  mF = new MET_FieldRecordType;
+  MET_InitReadField(mF, "ElementType", MET_STRING, false);
   m_Fields.push_back(mF);
 
   mF = new MET_FieldRecordType;
@@ -290,6 +297,15 @@ MetaTransform::M_SetupWriteFields()
     m_Fields.push_back(mF);
   }
 
+  if (m_BinaryData)
+  {
+    // Files without this field store only one byte of each parameter.
+    const char elementType[] = "MET_DOUBLE";
+    mF = new MET_FieldRecordType;
+    MET_InitWriteField(mF, "ElementType", MET_STRING, strlen(elementType), elementType);
+    m_Fields.push_back(mF);
+  }
+
   mF = new MET_FieldRecordType;
   MET_InitWriteField(mF, "NParameters", MET_INT, parametersDimension);
   m_Fields.push_back(mF);
@@ -312,16 +328,13 @@ MetaTransform::M_Write()
   /** Then copy all points */
   if (m_BinaryData)
   {
-    char *       data = new char[parametersDimension * sizeof(double)];
-    unsigned int j = 0;
     for (unsigned int i = 0; i < parametersDimension; i++)
     {
-      data[j] = static_cast<char>(parameters[i]);
-      j += sizeof(double);
+      char bytes[sizeof(double)];
+      MET_StorePointValue(parameters[i], MET_DOUBLE, bytes, sizeof(bytes), 0, m_BinaryDataByteOrderMSB);
+      m_WriteStream->write(bytes, sizeof(bytes));
     }
-    m_WriteStream->write(data, parametersDimension * sizeof(double));
     m_WriteStream->write("\n", 1);
-    delete[] data;
   }
   else
   {
@@ -438,10 +451,10 @@ MetaTransform::M_Read()
 
   MET_FieldRecordType * mF;
 
-  mF = MET_GetFieldRecord("NParameters", &m_Fields);
-  if (mF->defined)
+  int nParameters = 0;
+  if (!MET_GetFieldCount("NParameters", &m_Fields, &nParameters))
   {
-    parametersDimension = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
 
   mF = MET_GetFieldRecord("GridSpacing", &m_Fields);
@@ -482,47 +495,68 @@ MetaTransform::M_Read()
   }
 
 
-  mF = MET_GetFieldRecord("Order", &m_Fields);
-  if (mF->defined)
+  int order = static_cast<int>(transformOrder);
+  if (!MET_GetFieldCount("Order", &m_Fields, &order))
   {
-    transformOrder = static_cast<unsigned int>(mF->value[0]);
+    return false;
   }
+  transformOrder = static_cast<unsigned int>(order);
 
-  delete[] parameters;
-
-  parameters = new double[parametersDimension];
-
+  // Earlier versions wrote each parameter as a signed char, followed by 7 unused bytes.
+  bool oneByte = false;
   if (m_BinaryData)
   {
-    char * _data = new char[parametersDimension * sizeof(double)];
-    m_ReadStream->read(_data, parametersDimension * sizeof(double));
-
-    auto gc = static_cast<unsigned int>(m_ReadStream->gcount());
-    if (gc != parametersDimension * sizeof(double))
+    mF = MET_GetFieldRecord("ElementType", &m_Fields);
+    oneByte = !mF->defined;
+    if (mF->defined && strcmp(reinterpret_cast<char *>(mF->value), "MET_DOUBLE") != 0)
     {
-      std::cout << "MetaTransform: m_Read: data not read completely" << '\n';
-      std::cout << "   ideal = " << parametersDimension * sizeof(double) << " : actual = " << gc << '\n';
-      delete[] _data;
+      std::cout << "MetaTransform: M_Read: ElementType must be MET_DOUBLE" << '\n';
       return false;
     }
-
-    unsigned long k = 0;
-
-    for (unsigned int j = 0; j < parametersDimension; j++)
+    if (oneByte)
     {
-      parameters[j] = _data[k];
-      k += sizeof(double);
+      std::cerr << "MetaTransform: M_Read: this file was written by an earlier version, which stored only "
+                   "whole numbers from -128 to 127 correctly"
+                << '\n';
     }
-    delete[] _data;
   }
-  else
+
+  // Collect the values first, so that memory use depends on the data and not on NParameters.
+  std::vector<double> values;
+  for (int k = 0; k < nParameters; k++)
   {
-    for (unsigned int k = 0; k < parametersDimension; k++)
+    double value = 0;
+    bool   complete;
+    if (m_BinaryData)
     {
-      *m_ReadStream >> parameters[k];
+      char bytes[sizeof(value)] = {};
+      complete = static_cast<bool>(m_ReadStream->read(bytes, sizeof(bytes)));
+      if (oneByte)
+      {
+        value = static_cast<signed char>(bytes[0]);
+      }
+      else
+      {
+        if (m_BinaryDataByteOrderMSB != MET_SystemByteOrderMSB())
+        {
+          std::reverse(bytes, bytes + sizeof(bytes));
+        }
+        memcpy(&value, bytes, sizeof(value));
+      }
+    }
+    else
+    {
+      complete = MET_ReadTextValue(*m_ReadStream, value);
       m_ReadStream->get();
     }
+    if (!complete)
+    {
+      std::cout << "MetaTransform: M_Read: data not read completely" << '\n';
+      return false;
+    }
+    values.push_back(value);
   }
+  this->Parameters(static_cast<unsigned int>(values.size()), values.data());
 
   /*
       char c = ' ';
